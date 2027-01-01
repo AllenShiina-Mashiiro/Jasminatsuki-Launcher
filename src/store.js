@@ -65,8 +65,10 @@ export const ui = reactive({
 export const fmt = {
   duration(sec = 0) {
     if (!sec) return '—'
-    const h = Math.floor(sec / 3600)
-    const m = Math.floor((sec % 3600) / 60)
+    const total = Math.floor(sec)
+    if (total < 60) return `${total} 秒`
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
     if (h >= 100) return `${h} 小时`
     return h ? `${h} 小时 ${m} 分` : `${m} 分钟`
   },
