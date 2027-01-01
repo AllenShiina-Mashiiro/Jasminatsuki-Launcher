@@ -51,7 +51,7 @@ async function submit() {
         <div class="sect-h">将迁移到</div>
         <p style="font-size: 12px; line-height: 1.9; color: var(--dim)">
           <code style="font-family: Consolas, monospace; color: rgba(220,230,240,.85)">
-            {{ versionDirOf(g?.path || '', label || '<版本号>') }}
+            {{ versionDirOf(g?.id || 'game-id', 'version-id', label || '<版本号>') }}
           </code>
           <br />
           已有版本不会被覆盖，可随时在「版本管理」里切换。
