@@ -34,8 +34,10 @@ fn legacy_state_file(app: &AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn load_state(app: AppHandle) -> Option<Value> {
     let path = state_file(&app)?;
-    let raw = std::fs::read_to_string(&path)
-        .or_else(|_| std::fs::read_to_string(legacy_state_file(&app)?)).ok()?;
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(_) => std::fs::read_to_string(legacy_state_file(&app)?).ok()?,
+    };
     serde_json::from_str(&raw).ok()?
 }
 
