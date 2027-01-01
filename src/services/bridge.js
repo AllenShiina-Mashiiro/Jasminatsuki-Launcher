@@ -26,6 +26,12 @@ const LS_KEY = 'jasminatsuki.state.v1'
 export const bridge = {
   isTauri,
 
+  /** 追加一条持久化运行日志。 */
+  async appendLog(line) {
+    if (isTauri) return (await safeInvoke('append_log', { line })) ?? false
+    return false
+  },
+
   /** 获取当前启动器安装目录。 */
   async appRoot() {
     if (isTauri) return await safeInvoke('app_root')
