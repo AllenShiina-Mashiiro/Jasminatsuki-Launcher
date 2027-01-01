@@ -16,9 +16,16 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 /// 游戏子进程句柄，用于「强制退出游戏」与运行态判断
 struct GameProcess(Mutex<Option<Child>>);
 
-fn state_file(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app.path().app_config_dir().ok()?;
+fn state_file(_app: &AppHandle) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let root = exe.parent()?;
+    let dir = root.join("user");
     std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("state.json"))
+}
+
+fn legacy_state_file(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().app_config_dir().ok()?;
     Some(dir.join("state.json"))
 }
 
@@ -27,8 +34,9 @@ fn state_file(app: &AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn load_state(app: AppHandle) -> Option<Value> {
     let path = state_file(&app)?;
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    let raw = std::fs::read_to_string(&path)
+        .or_else(|_| std::fs::read_to_string(legacy_state_file(&app)?)).ok()?;
+    serde_json::from_str(&raw).ok()?
 }
 
 #[tauri::command]
@@ -39,7 +47,9 @@ fn save_state(app: AppHandle, data: Value) -> bool {
     let Ok(raw) = serde_json::to_string_pretty(&data) else {
         return false;
     };
-    std::fs::write(path, raw).is_ok()
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, raw).is_err() { return false; }
+    std::fs::rename(&temp, &path).is_ok()
 }
 
 #[tauri::command]
