@@ -152,11 +152,21 @@ fn launch_game(proc: State<'_, GameProcess>, payload: Value) -> Value {
         return json!({ "ok": false, "error": format!("找不到可执行文件：{exe}") });
     }
 
+    let program = payload.get("program").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&exe);
+    if !std::path::Path::new(program).exists() {
+        return json!({ "ok": false, "error": format!("找不到启动程序：{program}") });
+    }
+
     let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or_default();
     let data_dir = payload.get("dataDir").and_then(Value::as_str).unwrap_or_default();
     let label = payload.get("label").and_then(Value::as_str).unwrap_or_default();
 
-    let mut cmd = Command::new(&exe);
+    let mut cmd = Command::new(program);
+    if let Some(args) = payload.get("args").and_then(Value::as_array) {
+        for arg in args.iter().filter_map(Value::as_str) {
+            cmd.arg(arg);
+        }
+    }
 
     if !cwd.is_empty() {
         cmd.current_dir(cwd);
@@ -169,35 +179,10 @@ fn launch_game(proc: State<'_, GameProcess>, payload: Value) -> Value {
     }
     cmd.env("JASMINATSUKI_VERSION", label);
 
-    match payload.get("dx").and_then(Value::as_str).unwrap_or("auto") {
-        "dx11" => {
-            cmd.arg("-dx11");
-        }
-        "dx12" => {
-            cmd.arg("-dx12");
-        }
-        _ => {}
-    }
 
     if payload.get("jaLocale").and_then(Value::as_bool).unwrap_or(false) {
         cmd.env("LANG", "ja_JP.UTF-8");
         cmd.env("LC_ALL", "ja_JP.UTF-8");
-    }
-
-    if let Some(mb) = payload
-        .get("memory")
-        .and_then(|m| m.get("maxMB"))
-        .and_then(Value::as_u64)
-    {
-        cmd.arg(format!("-maxmem={mb}"));
-    }
-
-    if payload
-        .get("disableDlss")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        cmd.arg("-nodlss");
     }
 
     match cmd.spawn() {
