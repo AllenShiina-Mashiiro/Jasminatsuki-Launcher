@@ -471,7 +471,8 @@ export const actions = {
     if (!g) return
 
     if (mode === 'purge') {
-      await bridge.removeDir(g.path)
+      if (g.mode === 'offline') await bridge.removeDir(DIRS.games + '\\' + g.id)
+      else await bridge.removeDir(g.path)
       await bridge.removeDir(gameDir(g.id))
       logger.warn(`彻底卸载 ${g.name}，已删除 ${g.path}`)
     } else {
@@ -575,9 +576,10 @@ export const actions = {
       '1.0.0'
     const label = bumpVersion(next)
 
-    const target = g.mode === 'offline' ? versionDirOf(g.path, label) : g.path
+    const v = makeVersion({ label, path: g.path, channel: 'remote', root: g.path })
+    const target = g.mode === 'offline' ? versionDirOf(g.id, v.id, label) : g.path
+    v.path = target
     await bridge.ensureDirs([target])
-    const v = makeVersion({ label, path: target, channel: 'remote', root: g.path })
     v.isolationReady = true
     g.versions.forEach((x) => (x.isLatest = false))
     v.isLatest = true
@@ -780,7 +782,7 @@ export const actions = {
       args,
       exe,
       cwd: v.path,
-      dataDir: gameDir(g.name),
+      dataDir: gameDir(g.id) + '\\versions\\' + v.id,
       jaLocale: v.launch.jaLocale
     }
 
