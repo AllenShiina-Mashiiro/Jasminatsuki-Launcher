@@ -16,7 +16,7 @@ function stamp(d = new Date()) {
 export function log(level, msg) {
   logs.push({ id: ++seq, t: stamp(), level, msg: String(msg) })
   if (logs.length > MAX) logs.splice(0, logs.length - MAX)
-  const line = `[${new Date().toISOString()}] [${level}] ${String(msg).replace(/[\\r\\n]+/g, ' ')}`
+  const line = `[${new Date().toISOString()}] [${level}] ${String(msg).replace(/[\r\n]+/g, ' ')}`
   bridge.appendLog(line).catch((err) => console.warn('[logger] 日志落盘失败：', err))
   if (level === 'ERROR') console.error(`[${level}] ${msg}`)
   else console.info(`[${level}] ${msg}`)
