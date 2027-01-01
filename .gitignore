@@ -1,20 +1,30 @@
-﻿# Node.js
-node_modules/
-dist/
+# Node.js dependencies and build output
+/node_modules/
+/dist/
 npm-debug.log*
+*.log
 
-# Rust / Tauri
-src-tauri/target/
+# Rust / Tauri build output
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Runtime data (launcher root defaults to the repository directory)
+/data/
+/games/
+/backup/
+/user/
+/log/
 
 # IDE
 .idea/
 .vscode/
 
-# System
+# Operating system
 .DS_Store
 Thumbs.db
+Desktop.ini
 
-# Environment
+# Local environment files
 .env
 .env.*
 !.env.example
