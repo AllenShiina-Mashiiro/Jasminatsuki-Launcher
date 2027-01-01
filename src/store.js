@@ -93,7 +93,7 @@ export const fmt = {
   }
 }
 
-export const dataDirOf = (id) => versionDirOf(activeGame.value?.path || '', id)
+export const dataDirOf = (id) => activeGame.value ? gameDir(activeGame.value.id) + '\\versions\\' + id : ''
 
 /* ============================================================
    派生
@@ -352,6 +352,10 @@ export const actions = {
   },
 
   async setSetting(key, value) {
+    if (key === 'rootDir') {
+      actions.toast('数据根目录固定为启动器安装目录')
+      return
+    }
     state.settings[key] = value
     if (key === 'autoStart') {
       await bridge.setAutostart(value)
@@ -416,13 +420,13 @@ export const actions = {
       logger.ok(`添加游戏 ${name}：识别到 updata 结构，导入 ${g.versions.length} 个版本`)
     } else {
       const label = mode === 'online' ? '当前版本' : '1.0.0'
-      const targetPath = mode === 'offline' && organize ? versionDirOf(g.id, 'pending', label) : path
       const v = makeVersion({
         label,
-        path: targetPath,
+        path,
         channel: mode === 'online' ? 'online' : 'local',
         root: path
       })
+      if (mode === 'offline' && organize) v.path = versionDirOf(g.id, v.id, label)
       v.isLatest = true
       v.isolationReady = true
       g.versions.push(v)
