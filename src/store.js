@@ -182,7 +182,7 @@ function seedGames() {
 
   const offline = makeGame({
     name: '白露之诗',
-    path: 'D:\\Project\\Jasminatsuki\\games\\白露之诗',
+    path: 'D:\\Games\\白露之诗',
     exec: 'game.exe',
     mode: 'offline'
   })
@@ -271,13 +271,33 @@ export const actions = {
     }
 
     setLocale(state.settings.language || 'zh-CN')
+    const legacyRoot = state.settings.rootDir || ''
     const installRoot = await bridge.appRoot()
     const root = installRoot || (bridge.isTauri ? '' : state.settings.rootDir || 'Jasminatsuki')
     if (!root) throw new Error('无法确定启动器数据目录，请检查安装位置')
     state.settings.rootDir = root
     setRoot(root)
     await bridge.ensureDirs(TOP_DIRS())
-    for (const g of state.games) await bridge.ensureDirs(gameDirs(g.id))
+    for (const g of state.games) {
+      await bridge.ensureDirs(gameDirs(g.id))
+      // 只迁移旧版元数据、封面资源和备份；游戏本体不自动搬动，避免大文件迁移中断或覆盖。
+      if (legacyRoot && legacyRoot.replace(/[\\/]+$/, '').toLowerCase() !== root.replace(/[\\/]+$/, '').toLowerCase()) {
+        const oldData = legacyRoot.replace(/[\\/]+$/, '') + '\\data\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
+        const oldBackup = legacyRoot.replace(/[\\/]+$/, '') + '\\backup\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
+        const newDataFiles = await bridge.listFiles(gameDir(g.id), 1)
+        const oldDataFiles = await bridge.listFiles(oldData, 1)
+        if ((!newDataFiles || !newDataFiles.length) && oldDataFiles?.length) {
+          const copied = await bridge.copyDir(oldData, gameDir(g.id))
+          logger[copied ? 'ok' : 'warn'](copied ? `已迁移 ${g.name} 的旧元数据与资源` : `旧元数据迁移失败：${g.name}`)
+        }
+        const newBackupFiles = await bridge.listFiles(backupSourceDir(g.id), 1)
+        const oldBackupFiles = await bridge.listFiles(oldBackup, 1)
+        if ((!newBackupFiles || !newBackupFiles.length) && oldBackupFiles?.length) {
+          const copied = await bridge.copyDir(oldBackup, backupSourceDir(g.id))
+          logger[copied ? 'ok' : 'warn'](copied ? `已迁移 ${g.name} 的旧备份` : `旧备份迁移失败：${g.name}`)
+        }
+      }
+    }
 
     if (state.settings.monitor) startMonitor()
 
