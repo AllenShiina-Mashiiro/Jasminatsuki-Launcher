@@ -1,0 +1,20 @@
+﻿# Node.js
+node_modules/
+dist/
+npm-debug.log*
+
+# Rust / Tauri
+src-tauri/target/
+
+# IDE
+.idea/
+.vscode/
+
+# System
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.*
+!.env.example

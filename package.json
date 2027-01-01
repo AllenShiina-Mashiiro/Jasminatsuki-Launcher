@@ -1,0 +1,24 @@
+{
+  "name": "jasminatsuki",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Jasminatsuki 茉莉花启动器 / ジャスミナツキ",
+  "scripts": {
+    "dev": "vite",
+    "build:vite": "vite build",
+    "build": "node scripts/build.mjs",
+    "preview": "vite preview --port 4173",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "jsdom": "^31.0.1",
+    "rollup": "^4.68.5",
+    "vite": "^6.0.7"
+  }
+}
