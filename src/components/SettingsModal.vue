@@ -127,10 +127,10 @@ const closeModes = [  { v: 'tray', t: '最小化到系统托盘' },
         </div>
 
         <div class="sect">
-          <div class="sect-h">启动器根目录</div>
+          <div class="sect-h">数据存储位置</div>
           <div class="rowline">
-            <div class="lb">数据根目录<small>data / games / backup / user / log 都会建在这里</small></div>
-            <input class="input" style="width: 300px" :value="state.settings.rootDir" @change="(e) => actions.setSetting('rootDir', e.target.value)" />
+            <div class="lb">数据根目录<small>固定使用启动器安装目录，七个数据目录会自动创建</small></div>
+            <input class="input" style="width: 300px" :value="state.settings.rootDir" readonly />
           </div>
         </div>
 
