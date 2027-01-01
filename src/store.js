@@ -2,7 +2,7 @@ import { reactive, computed, watch } from 'vue'
 import { bridge } from './services/bridge'
 import { logger } from './services/logger'
 import { uuid } from './services/uuid'
-import { DIRS, TOP_DIRS, setRoot, gameDir, gameDirs, backupSourceDir, versionDirOf } from './services/paths'
+import { DIRS, TOP_DIRS, setRoot, gameDir, gameDirs, backupSourceDir, versionDirOf, versionDataDir } from './services/paths'
 import { DEFAULT_LAUNCH, makeGame, makeVersion } from './services/games'
 import { takeSnapshot, verifyVersion as verifySnap, hasBackup, repairMissing } from './services/snapshot'
 import { presentationOf } from './services/games'
@@ -93,7 +93,7 @@ export const fmt = {
   }
 }
 
-export const dataDirOf = (id) => activeGame.value ? gameDir(activeGame.value.id) + '\\versions\\' + id : ''
+export const dataDirOf = (id) => activeGame.value ? versionDataDir(activeGame.value.id, id) : ''
 
 /* ============================================================
    派生
@@ -280,6 +280,7 @@ export const actions = {
     await bridge.ensureDirs(TOP_DIRS())
     for (const g of state.games) {
       await bridge.ensureDirs(gameDirs(g.id))
+      for (const v of g.versions || []) await bridge.ensureDirs([versionDataDir(g.id, v.id)])
       // 只迁移旧版元数据、封面资源和备份；游戏本体不自动搬动，避免大文件迁移中断或覆盖。
       if (legacyRoot && legacyRoot.replace(/[\\/]+$/, '').toLowerCase() !== root.replace(/[\\/]+$/, '').toLowerCase()) {
         const oldData = legacyRoot.replace(/[\\/]+$/, '') + '\\data\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
@@ -451,6 +452,7 @@ export const actions = {
         root: path
       })
       if (mode === 'offline' && organize) v.path = versionDirOf(g.id, v.id, label)
+      await bridge.ensureDirs([versionDataDir(g.id, v.id)])
       v.isLatest = true
       v.isolationReady = true
       g.versions.push(v)
@@ -531,6 +533,7 @@ export const actions = {
 
     g.versions.forEach((x) => (x.isLatest = false))
     v.isLatest = true
+    await bridge.ensureDirs([versionDataDir(g.id, v.id)])
     g.versions.push(v)
     g.activeVersionId = v.id
     g.history.unshift({ t: `导入版本 ${label}`, d: today(), badge: '新' })
@@ -775,7 +778,7 @@ export const actions = {
       args,
       exe,
       cwd: v.path,
-      dataDir: gameDir(g.id) + '\\versions\\' + v.id,
+      dataDir: versionDataDir(g.id, v.id),
       jaLocale: v.launch.jaLocale
     }
 
