@@ -45,6 +45,14 @@ fn save_state(app: AppHandle, data: Value) -> bool {
 /* ============================ 系统 ============================ */
 
 #[tauri::command]
+fn app_root() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    Some(dir.to_string_lossy().to_string())
+}
+
+
+#[tauri::command]
 async fn pick_folder(title: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
