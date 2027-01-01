@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS = {
   reopenAfterGame: true,
   download: { unlimited: true, limitMBps: 1 },
   remoteManifest: '',
-  rootDir: 'D:\\\\Project\\\\Jasminatsuki',
+  rootDir: '',
   social: { github: '', telegram: '', qq: '', email: '' },
   localeEmulator: { path: '', guid: '' },
   monitor: true
@@ -271,9 +271,13 @@ export const actions = {
     }
 
     setLocale(state.settings.language || 'zh-CN')
-    if (state.settings.rootDir) setRoot(state.settings.rootDir)
+    const installRoot = await bridge.appRoot()
+    const root = installRoot || state.settings.rootDir
+    if (!root) throw new Error('无法确定启动器数据目录，请检查安装位置')
+    state.settings.rootDir = root
+    setRoot(root)
     await bridge.ensureDirs(TOP_DIRS())
-    for (const g of state.games) await bridge.ensureDirs(gameDirs(g.name))
+    for (const g of state.games) await bridge.ensureDirs(gameDirs(g.id))
 
     if (state.settings.monitor) startMonitor()
 
@@ -391,7 +395,7 @@ export const actions = {
 
   async addGame({ name, path, exec, mode, organize, existingVersions, activeLabel }) {
     const g = makeGame({ name, path, exec, mode })
-    await bridge.ensureDirs(gameDirs(name))
+    await bridge.ensureDirs(gameDirs(g.id))
 
     const imported = Array.isArray(existingVersions) && existingVersions.length
     let firstVersion = null
@@ -412,7 +416,7 @@ export const actions = {
       logger.ok(`添加游戏 ${name}：识别到 updata 结构，导入 ${g.versions.length} 个版本`)
     } else {
       const label = mode === 'online' ? '当前版本' : '1.0.0'
-      const targetPath = mode === 'offline' && organize ? versionDirOf(path, label) : path
+      const targetPath = mode === 'offline' && organize ? versionDirOf(g.id, 'pending', label) : path
       const v = makeVersion({
         label,
         path: targetPath,
@@ -441,7 +445,7 @@ export const actions = {
   },
   /** 把游戏根目录的文件搬进 updata\<版本号>\ */
   async organizeUpdata(g, v) {
-    const target = versionDirOf(g.path, v.label)
+    const target = versionDirOf(g.id, v.id, v.label)
     logger.info(`整理为 updata 结构：${g.path} -> ${target}`)
     const ok = await bridge.moveDirContents(g.path, target, (p) => {
       ui.updating = { stage: '整理版本目录', percent: p }
@@ -464,10 +468,10 @@ export const actions = {
 
     if (mode === 'purge') {
       await bridge.removeDir(g.path)
-      await bridge.removeDir(gameDir(g.name))
+      await bridge.removeDir(gameDir(g.id))
       logger.warn(`彻底卸载 ${g.name}，已删除 ${g.path}`)
     } else {
-      await bridge.removeDir(gameDir(g.name))
+      await bridge.removeDir(gameDir(g.id))
       logger.warn(`移除记录 ${g.name}（游戏文件保留）`)
     }
 
@@ -504,7 +508,7 @@ export const actions = {
 
     // 把新版本文件搬进 updata\<label>
     if (srcPath) {
-      const target = versionDirOf(g.path, label)
+      const target = versionDirOf(g.id, v.id, label)
       const ok = await bridge.moveDirContents(srcPath, target, (p) => {
         ui.updating = { stage: `导入 ${label}`, percent: p }
       })
@@ -512,7 +516,7 @@ export const actions = {
       v.path = target
       logger[ok ? 'ok' : 'warn'](`版本 ${label} 迁移 -> ${target}${ok ? '' : '（失败，保持原路径）'}`)
     } else {
-      v.path = versionDirOf(g.path, label)
+      v.path = versionDirOf(g.id, v.id, label)
       await bridge.ensureDirs([v.path])
     }
 
@@ -697,7 +701,7 @@ export const actions = {
 
     const ready = await hasBackup(g)
     if (!ready) {
-      return actions.toast(`请先把源文件放入 ${backupSourceDir(g.name)}`)
+      return actions.toast(`请先把源文件放入 ${backupSourceDir(g.id)}`)
     }
 
     ui.modal = null
