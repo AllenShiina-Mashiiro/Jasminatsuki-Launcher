@@ -6,6 +6,7 @@ import AvatarPicker from './AvatarPicker.vue'
 import { state, ui, actions } from '../store'
 import { bridge } from '../services/bridge'
 import { avatarClass, avatarStyle } from '../services/avatar'
+import { DIRS } from '../services/paths'
 
 const nav = [
   { k: 'account', label: '账号', icon: 'user' },
@@ -287,7 +288,7 @@ const closeModes = [  { v: 'tray', t: '最小化到系统托盘' },
 
         <div class="sect">
           <div class="sect-h">启动器日志</div>
-          <button class="btn" @click="bridge.openPath('D:/Project/Jasminatsuki/logs')">
+          <button class="btn" @click="bridge.openPath(DIRS.log)">
             <Icon name="folder" /> 打开日志目录
           </button>
         </div>
