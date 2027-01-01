@@ -42,6 +42,38 @@ fn save_state(app: AppHandle, data: Value) -> bool {
     std::fs::write(path, raw).is_ok()
 }
 
+#[tauri::command]
+fn append_log(line: String) -> bool {
+    let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) else {
+        return false;
+    };
+    let dir = exe_dir.join("log");
+    if std::fs::create_dir_all(&dir).is_err() { return false; }
+    let path = dir.join(format!("{}.log", chrono_free_date()));
+    use std::io::Write;
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else {
+        return false;
+    };
+    writeln!(file, "{}", line).is_ok()
+}
+
+fn chrono_free_date() -> String {
+    // UTC date is stable and does not require an additional time dependency.
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let days = (seconds / 86400) as i64;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{:04}-{:02}-{:02}", year, m, d)
+}
+
 /* ============================ 系统 ============================ */
 
 #[tauri::command]
@@ -1142,6 +1174,7 @@ pub fn run() {
             load_state,
             save_state,
             app_root,
+            append_log,
             pick_folder,
             pick_file,
             remove_file,
