@@ -375,22 +375,21 @@ fn list_files(root: String, limit: usize) -> Vec<Value> {
     out
 }
 
-fn fnv_stream(path: &std::path::Path) -> Option<u64> {
+fn sha256_stream(path: &std::path::Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
     use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut h: u64 = 0xcbf29ce484222325;
-    let mut buf = vec![0u8; 65536];
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 128 * 1024];
     loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
             break;
         }
-        for &b in &buf[..n] {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
+        hasher.update(&buffer[..read]);
     }
-    Some(h)
+    Some(format!("{:x}", hasher.finalize()))
 }
 
 #[tauri::command]
@@ -399,10 +398,7 @@ async fn hash_files(root: String, paths: Vec<String>) -> Vec<String> {
         let base = std::path::PathBuf::from(&root);
         paths
             .iter()
-            .map(|rel| match fnv_stream(&base.join(rel)) {
-                Some(h) => format!("{h:016x}"),
-                None => String::new(),
-            })
+            .map(|rel| sha256_stream(&base.join(rel)).unwrap_or_default())
             .collect()
     })
     .await
