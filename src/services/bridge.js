@@ -165,7 +165,7 @@ export const bridge = {
     return null
   },
 
-  /** 批量指纹（FNV-64 hex） */
+  /** 批量文件 SHA-256 指纹（64 位十六进制） */
   async hashFiles(root, paths) {
     if (isTauri) return (await safeInvoke('hash_files', { root, paths })) ?? null
     return null
