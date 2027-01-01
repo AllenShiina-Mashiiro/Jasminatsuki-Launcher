@@ -160,12 +160,14 @@ function startPlayTracking(gameId, versionId) {
     if (!playSession) return
     try {
       const running = await bridge.isRunning()
-      if (running) {
+      if (running === true) {
         creditPlayTime()
-      } else {
+      } else if (running === false) {
         creditPlayTime()
         logger.info('游戏进程已退出，已结算本次游玩时长')
         stopPlayTracking()
+      } else {
+        logger.warn('游戏进程状态暂时不可用，保留计时会话并稍后重试')
       }
     } catch (error) {
       logger.warn('检查游戏进程失败：' + (error?.message || error))
@@ -829,13 +831,13 @@ export const actions = {
     logger.info(`启动 ${g.name} ${v.label} · ${program} ${args.join(' ')}`)
     const res = await bridge.launch(payload)
 
-    if (res?.ok === false) {
-      logger.error(`启动失败：${res.error ?? ''}`)
-      return actions.toast(`启动失败：${res.error ?? '请检查安装目录'}`)
+    if (!res || res.ok !== true) {
+      logger.error(`启动失败：${res?.error ?? '未收到有效的启动结果'}`)
+      return actions.toast(`启动失败：${res?.error ?? '请检查安装目录或查看日志'}`)
     }
 
     v.lastPlayedAt = new Date().toISOString()
-    startPlayTracking(g.id, v.id)
+    if (!res.mock) startPlayTracking(g.id, v.id)
 
     // 首次成功启动 -> 生成快照
     if (!v.snapshot) {
