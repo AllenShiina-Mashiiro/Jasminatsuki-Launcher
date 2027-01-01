@@ -52,6 +52,11 @@ export function gameMetaFile(gameOrId) { return join(gameDir(gameOrId), 'meta.js
 export function gameVersionsFile(gameOrId) { return join(gameDir(gameOrId), 'versions.json') }
 export function gameHistoryFile(gameOrId) { return join(gameDir(gameOrId), 'history.json') }
 export function gameVersionsDir(gameOrId) { return join(DIRS.games, idOf(gameOrId)) }
+export function versionDataDir(gameOrId, versionOrId) {
+  const versionId = typeof versionOrId === 'string' ? versionOrId : versionOrId?.id
+  if (!versionId) throw new Error('version id is required')
+  return join(gameDir(gameOrId), 'versions', versionId)
+}
 export function gameDirs(gameOrId) {
   return [gameDir(gameOrId), gameAssetsDir(gameOrId), gameBackupDir(gameOrId), gameVersionsDir(gameOrId)]
 }
