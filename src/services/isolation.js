@@ -12,12 +12,14 @@
  * 对不认这个变量的游戏，再用目录联接把游戏自己的 saves 指过来（后续实现）。
  */
 
-export const LAUNCHER_HOME = 'D:\\Project\\Jasminatsuki\\data'
+import { DIRS } from './paths'
+
+export const getLauncherHome = () => DIRS.data
 
 export const SUBDIRS = ['saves', 'config', 'screenshots', 'logs']
 
 export function versionRoot(id) {
-  return `${LAUNCHER_HOME}\\versions\\${id}`
+  return `${getLauncherHome()}\\versions\\${id}`
 }
 
 export function dirsOf(id) {
