@@ -38,7 +38,7 @@ fn load_state(app: AppHandle) -> Option<Value> {
         Ok(raw) => raw,
         Err(_) => std::fs::read_to_string(legacy_state_file(&app)?).ok()?,
     };
-    serde_json::from_str(&raw).ok()?
+    serde_json::from_str(&raw).ok()
 }
 
 #[tauri::command]
