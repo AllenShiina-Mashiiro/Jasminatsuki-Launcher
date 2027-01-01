@@ -96,7 +96,7 @@ export const bridge = {
 
   /** 检查游戏进程是否在运行 */
   async isRunning() {
-    if (isTauri) return (await safeInvoke('game_running')) ?? false
+    if (isTauri) return await safeInvoke('game_running')
     return false
   },
 
