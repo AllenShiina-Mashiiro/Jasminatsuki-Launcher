@@ -1141,6 +1141,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
+            app_root,
             pick_folder,
             pick_file,
             remove_file,
