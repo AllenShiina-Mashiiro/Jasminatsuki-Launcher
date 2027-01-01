@@ -101,9 +101,18 @@ async function openDir(p) {
   const m = root.match(/^(.*)[\\/]updata[\\/][^\\/]+$/i)
   if (m) root = m[1]
 
+  let baseName = root.split(/[\\/]/).filter(Boolean).pop() || '未命名'
+  const children = await bridge.listDirs(root)
+  const rootFiles = await bridge.listFiles(root, 50000)
+  const hasRootFiles = (rootFiles || []).some((f) => !/[\\/]/.test(f.path))
+  if (!hasRootFiles && children?.length === 1 && children[0].name.toLowerCase() === baseName.toLowerCase()) {
+    root = children[0].path
+    baseName = root.split(/[\\/]/).filter(Boolean).pop() || baseName
+  }
+
   rootDir.value = root
   dir.value = root
-  name.value = root.split(/[\\/]/).filter(Boolean).pop() || '未命名'
+  name.value = baseName
   title.value = name.value
 
   // 检测已有 updata 结构
@@ -318,7 +327,7 @@ async function submit() {
                 <label class="radio" :class="{ on: mode === 'online' }" @click="mode = 'online'"><i class="rd" />在线（只启动）</label>
               </div>
               <label v-if="mode === 'offline'" class="cbx" :class="{ on: organize }" @click.prevent="organize = !organize">
-                <i class="box" /><span>按 updata 结构整理（默认关闭）</span>
+                <i class="box" /><span>导入后移动到启动器版本目录（默认关闭）</span>
               </label>
               <p style="font-size: 11px; color: var(--dim-2); margin-top: 6px; letter-spacing: 0">
                 开启后会把当前文件搬进 <code>updata\1.0.0\</code>。不勾就直接用原目录。
