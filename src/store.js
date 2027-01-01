@@ -3,7 +3,7 @@ import { bridge } from './services/bridge'
 import { logger } from './services/logger'
 import { uuid } from './services/uuid'
 import { DIRS, TOP_DIRS, setRoot, gameDir, gameDirs, backupSourceDir, versionDirOf } from './services/paths'
-import { DEFAULT_LAUNCH, bumpVersion, makeGame, makeVersion } from './services/games'
+import { DEFAULT_LAUNCH, makeGame, makeVersion } from './services/games'
 import { takeSnapshot, verifyVersion as verifySnap, hasBackup, repairMissing } from './services/snapshot'
 import { presentationOf } from './services/games'
 import { syncGameAssets } from './services/assets'
@@ -407,6 +407,10 @@ export const actions = {
     if (imported) {
       for (const it of existingVersions) {
         const nv = makeVersion({ label: it.label, path: it.path, channel: 'local', root: path })
+        const target = versionDirOf(g.id, nv.id, nv.label)
+        const moved = await bridge.moveDirContents(it.path, target)
+        if (moved) nv.path = target
+        else logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
         nv.isolationReady = true
         nv.isLatest = false
         g.versions.push(nv)
@@ -558,39 +562,8 @@ export const actions = {
     }
 
     ui.importing = { progress: 0, stage: '解析清单…' }
-    const stages = [
-      ['解析清单…', 12],
-      ['校验签名…', 26],
-      ['创建目录…', 40],
-      ['下载差异包…', 72],
-      ['写入并校验…', 94],
-      ['完成', 100]
-    ]
-    for (const [stage, p] of stages) {
-      ui.importing = { progress: p, stage }
-      await new Promise((r) => setTimeout(r, 360))
-    }
-
-    const next =
-      g.versions.map((v) => v.label).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ||
-      '1.0.0'
-    const label = bumpVersion(next)
-
-    const v = makeVersion({ label, path: g.path, channel: 'remote', root: g.path })
-    const target = g.mode === 'offline' ? versionDirOf(g.id, v.id, label) : g.path
-    v.path = target
-    await bridge.ensureDirs([target])
-    v.isolationReady = true
-    g.versions.forEach((x) => (x.isLatest = false))
-    v.isLatest = true
-    g.versions.push(v)
-    g.activeVersionId = v.id
-    g.history.unshift({ t: `远程更新至 ${label}`, d: today(), badge: '新' })
-
     ui.importing = null
-    logger.ok(`远程更新 ${label}`)
-    actions.toast(`已更新到 ${label}`)
-    return v.id
+    return actions.toast('远程下载更新尚未接入：当前不会创建空版本或伪装更新成功。请通过本地导入添加新版本。')
   },
 
   async removeVersion(id, { purge = false } = {}) {
