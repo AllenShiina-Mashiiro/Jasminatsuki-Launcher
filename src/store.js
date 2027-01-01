@@ -130,6 +130,49 @@ export const stats = computed(() => {
    持久化
    ============================================================ */
 
+// 当前游戏会话：按真实经过时间累计，避免启动成功后固定增加 60 秒。
+let playSession = null
+let playPollTimer = null
+
+function stopPlayTracking() {
+  if (playPollTimer) clearInterval(playPollTimer)
+  playPollTimer = null
+  playSession = null
+}
+
+function creditPlayTime(now = Date.now()) {
+  if (!playSession) return
+  const elapsed = Math.max(0, Math.floor((now - playSession.startedAt) / 1000))
+  const delta = elapsed - playSession.creditedSeconds
+  if (delta <= 0) return
+  const game = state.games.find((item) => item.id === playSession.gameId)
+  const version = game?.versions?.find((item) => item.id === playSession.versionId)
+  if (version) {
+    version.playSeconds = (version.playSeconds || 0) + delta
+    playSession.creditedSeconds = elapsed
+  }
+}
+
+function startPlayTracking(gameId, versionId) {
+  stopPlayTracking()
+  playSession = { gameId, versionId, startedAt: Date.now(), creditedSeconds: 0 }
+  playPollTimer = setInterval(async () => {
+    if (!playSession) return
+    try {
+      const running = await bridge.isRunning()
+      if (running) {
+        creditPlayTime()
+      } else {
+        creditPlayTime()
+        logger.info('游戏进程已退出，已结算本次游玩时长')
+        stopPlayTracking()
+      }
+    } catch (error) {
+      logger.warn('检查游戏进程失败：' + (error?.message || error))
+    }
+  }, 2000)
+}
+
 let saveTimer = null
 function persist() {
   clearTimeout(saveTimer)
@@ -792,12 +835,12 @@ export const actions = {
     }
 
     v.lastPlayedAt = new Date().toISOString()
-    v.playSeconds = (v.playSeconds || 0) + 60
+    startPlayTracking(g.id, v.id)
 
     // 首次成功启动 -> 生成快照
     if (!v.snapshot) {
       actions.toast('首次启动，正在生成文件快照…')
-      takeSnapshot(g, v, { withHash: false }).catch(() => {})
+      takeSnapshot(g, v, { withHash: true }).catch(() => {})
     } else {
       actions.toast(`正在启动 ${g.name} ${v.label}`)
     }
