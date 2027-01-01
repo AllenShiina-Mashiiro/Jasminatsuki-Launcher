@@ -431,7 +431,8 @@ export const actions = {
         const target = versionDirOf(g.id, nv.id, nv.label)
         const moved = await bridge.moveDirContents(it.path, target)
         if (moved) nv.path = target
-        else logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
+        await bridge.ensureDirs([versionDataDir(g.id, nv.id)])
+        if (!moved) logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
         nv.isolationReady = true
         nv.isLatest = false
         g.versions.push(nv)
