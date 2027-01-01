@@ -62,7 +62,7 @@ export async function verifyVersion(version, { onProgress, isCancelled } = {}) {
 }
 
 export async function hasBackup(game) {
-  const files = await bridge.listFiles(backupSourceDir(game.name), 1)
+  const files = await bridge.listFiles(backupSourceDir(game.id), 1)
   return !!(files && files.length)
 }
 
