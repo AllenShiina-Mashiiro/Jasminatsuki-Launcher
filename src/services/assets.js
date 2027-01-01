@@ -18,7 +18,7 @@ function fnv(str) {
 export async function persistImage(game, kind, dataUrl) {
   if (!dataUrl || !dataUrl.startsWith('data:')) return null
   const ext = dataUrl.includes('image/png') ? 'png' : 'jpg'
-  const path = `${gameAssetsDir(game.name)}\\${kind}-${fnv(dataUrl)}.${ext}`
+  const path = `${gameAssetsDir(game.id)}\\${kind}-${fnv(dataUrl)}.${ext}`
   const ok = await bridge.writeDataUrl(path, dataUrl, true)
   if (ok) logger.info(`资源已落盘 ${path}`)
   return ok ? path : null
@@ -36,7 +36,7 @@ export async function persistGameMeta(game) {
     presentation: game.presentation,
     updatedAt: new Date().toISOString()
   }
-  await bridge.writeText(gameMetaFile(game.name), JSON.stringify(meta, null, 2))
+  await bridge.writeText(gameMetaFile(game.id), JSON.stringify(meta, null, 2))
 
   const versions = (game.versions || []).map((v) => ({
     id: v.id,
@@ -51,8 +51,8 @@ export async function persistGameMeta(game) {
     snapshotAt: v.snapshot?.at || null,
     presentation: v.presentation || null
   }))
-  await bridge.writeText(gameVersionsFile(game.name), JSON.stringify({ versions }, null, 2))
-  await bridge.writeText(gameHistoryFile(game.name), JSON.stringify(game.history || [], null, 2))
+  await bridge.writeText(gameVersionsFile(game.id), JSON.stringify({ versions }, null, 2))
+  await bridge.writeText(gameHistoryFile(game.id), JSON.stringify(game.history || [], null, 2))
 }
 
 /** 保存展示信息时顺带落盘图片 */
