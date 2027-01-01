@@ -272,7 +272,7 @@ export const actions = {
 
     setLocale(state.settings.language || 'zh-CN')
     const installRoot = await bridge.appRoot()
-    const root = installRoot || state.settings.rootDir
+    const root = installRoot || (bridge.isTauri ? '' : state.settings.rootDir || 'Jasminatsuki')
     if (!root) throw new Error('无法确定启动器数据目录，请检查安装位置')
     state.settings.rootDir = root
     setRoot(root)
