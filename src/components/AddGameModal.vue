@@ -321,7 +321,7 @@ async function submit() {
                   <div class="duoact">
                     <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>
                     <button class="btn ghost sm" @click="pickVideo">选择视频 / GIF</button>
-                    <button v-if="bgImg || bgVideoSrc" class="btn ghost sm" @click="bgImg = ''; bgVideoSrc = ''">清除</button>
+                    <button v-if="bgImg || bgVideoSrc" class="btn ghost sm" @click="bgImg = ''; bgVideoSrc = ''; bgMediaKind = 'image'">清除</button>
                   </div>
                 </div>
               </div>

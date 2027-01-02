@@ -26,7 +26,7 @@ const subtitle = ref(source.value?.subtitle || '')
 const desc = ref(source.value?.description || '')
 const tone = ref(source.value?.coverTone || 'violet')
 const coverImg = ref(source.value?.cover || '')
-const bgImg = ref(source.value?.background && source.value?.backgroundKind !== 'video' ? source.value.background : '')
+const bgImg = ref(source.value?.background && !['video', 'gif'].includes(source.value?.backgroundKind) ? source.value.background : '')
 const bgVideo = ref(['video', 'gif'].includes(source.value?.backgroundKind) ? source.value.background : '')
 const bgMediaKind = ref(source.value?.backgroundKind === 'gif' ? 'gif' : 'video')
 
