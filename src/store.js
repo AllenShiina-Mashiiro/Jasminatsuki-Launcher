@@ -319,8 +319,8 @@ export const actions = {
     }
 
     setLocale(state.settings.language || 'zh-CN')
-    const legacyRoot = state.settings.rootDir || ''
     const installRoot = await bridge.appRoot()
+    const legacyRoot = state.settings.rootDir || installRoot || ''
     const root = installRoot || (bridge.isTauri ? '' : state.settings.rootDir || 'Jasminatsuki')
     if (!root) throw new Error('无法确定启动器数据目录，请检查安装位置')
     state.settings.rootDir = root
@@ -332,8 +332,9 @@ export const actions = {
         const ready = await bridge.ensureDirs(planDirs(g.id, v.id))
         v.isolationReady = ready === true
       }
-      // 只迁移旧版元数据、封面资源和备份；游戏本体不自动搬动，避免大文件迁移中断或覆盖。
-      if (legacyRoot && legacyRoot.replace(/[\\/]+$/, '').toLowerCase() !== root.replace(/[\\/]+$/, '').toLowerCase()) {
+      // 只迁移旧版元数据、封面资源和备份；无论新旧根目录是否相同，都检查名称目录并复制到 UUID 目录。
+      // 游戏本体不自动搬动，避免大文件迁移中断或覆盖。
+      if (legacyRoot) {
         const oldData = legacyRoot.replace(/[\\/]+$/, '') + '\\data\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
         const oldBackup = legacyRoot.replace(/[\\/]+$/, '') + '\\backup\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
         const newDataFiles = await bridge.listFiles(gameDir(g.id), 1)
@@ -484,7 +485,6 @@ export const actions = {
         if (moved) nv.path = target
         nv.isolationReady = await bridge.ensureDirs(planDirs(g.id, nv.id)) === true
         if (!moved) logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
-        nv.isolationReady = true
         nv.isLatest = false
         g.versions.push(nv)
         if (!firstVersion) firstVersion = nv
