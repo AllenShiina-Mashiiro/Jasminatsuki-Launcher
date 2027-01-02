@@ -85,6 +85,13 @@ svg { display: block; }
 .bg-media {
   position: absolute; inset: -4%;
   background-size: cover;
+}
+.bg-media:is(video, img) {
+  width: 108%; height: 108%;
+  object-fit: cover;
+  object-position: center;
+}
+.bg-media {
   background-position: center;
   opacity: .9;
   transform: scale(1.04);
