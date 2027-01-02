@@ -1,4 +1,5 @@
 name: CI
+# Keep frontend and native checks running on each development-branch update.
 
 on:
   push:
