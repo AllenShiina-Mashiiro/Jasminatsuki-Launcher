@@ -7,6 +7,7 @@ import { DEFAULT_LAUNCH, makeGame, makeVersion } from './services/games'
 import { takeSnapshot, verifyVersion as verifySnap, hasBackup, repairMissing } from './services/snapshot'
 import { presentationOf } from './services/games'
 import { syncGameAssets } from './services/assets'
+import { planDirs } from './services/isolation'
 import { setLocale, t } from './i18n'
 import { buildLocaleCommand } from './services/locale'
 import { startMonitor } from './services/monitor'
@@ -327,7 +328,10 @@ export const actions = {
     await bridge.ensureDirs(TOP_DIRS())
     for (const g of state.games) {
       await bridge.ensureDirs(gameDirs(g.id))
-      for (const v of g.versions || []) await bridge.ensureDirs([versionDataDir(g.id, v.id)])
+      for (const v of g.versions || []) {
+        const ready = await bridge.ensureDirs(planDirs(g.id, v.id))
+        v.isolationReady = ready === true
+      }
       // 只迁移旧版元数据、封面资源和备份；游戏本体不自动搬动，避免大文件迁移中断或覆盖。
       if (legacyRoot && legacyRoot.replace(/[\\/]+$/, '').toLowerCase() !== root.replace(/[\\/]+$/, '').toLowerCase()) {
         const oldData = legacyRoot.replace(/[\\/]+$/, '') + '\\data\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
@@ -478,7 +482,7 @@ export const actions = {
         const target = versionDirOf(g.id, nv.id, nv.label)
         const moved = await bridge.moveDirContents(it.path, target)
         if (moved) nv.path = target
-        await bridge.ensureDirs([versionDataDir(g.id, nv.id)])
+        nv.isolationReady = await bridge.ensureDirs(planDirs(g.id, nv.id)) === true
         if (!moved) logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
         nv.isolationReady = true
         nv.isLatest = false
@@ -500,9 +504,8 @@ export const actions = {
         root: path
       })
       if (mode === 'offline' && organize) v.path = versionDirOf(g.id, v.id, label)
-      await bridge.ensureDirs([versionDataDir(g.id, v.id)])
+      v.isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id)) === true
       v.isLatest = true
-      v.isolationReady = true
       g.versions.push(v)
       g.activeVersionId = v.id
       firstVersion = v
@@ -545,10 +548,20 @@ export const actions = {
     if (!g) return
 
     if (mode === 'purge') {
-      if (g.mode === 'offline') await bridge.removeDir(DIRS.games + '\\' + g.id)
-      else await bridge.removeDir(g.path)
+      if (g.mode === 'online') {
+        await bridge.removeDir(g.path)
+      } else {
+        const managedRoot = DIRS.games + '\\' + g.id
+        await bridge.removeDir(managedRoot)
+        const managedPrefix = (managedRoot + '\\').replace(/\\/g, '/').toLowerCase()
+        const externalPaths = new Set((g.versions || [])
+          .map((version) => version.path)
+          .filter((path) => path && !String(path).replace(/\\/g, '/').toLowerCase().startsWith(managedPrefix)))
+        if (g.path && !String(g.path).replace(/\\/g, '/').toLowerCase().startsWith(managedPrefix)) externalPaths.add(g.path)
+        for (const path of externalPaths) await bridge.removeDir(path)
+      }
       await bridge.removeDir(gameDir(g.id))
-      logger.warn(`彻底卸载 ${g.name}，已删除 ${g.path}`)
+      logger.warn(`彻底卸载 ${g.name}，已删除其托管与外部游戏目录`)
     } else {
       await bridge.removeDir(gameDir(g.id))
       logger.warn(`移除记录 ${g.name}（游戏文件保留）`)
@@ -577,11 +590,11 @@ export const actions = {
     if (!g) return
 
     const v = makeVersion({ label, path: g.path, channel: 'local', root: g.path })
-    v.isolationReady = true
+    v.isolationReady = false
 
     g.versions.forEach((x) => (x.isLatest = false))
     v.isLatest = true
-    await bridge.ensureDirs([versionDataDir(g.id, v.id)])
+    v.isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id)) === true
     g.versions.push(v)
     g.activeVersionId = v.id
     g.history.unshift({ t: `导入版本 ${label}`, d: today(), badge: '新' })
@@ -829,6 +842,13 @@ export const actions = {
       program = cmd.program
       args = cmd.args
     }
+
+    const isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id))
+    if (!isolationReady) {
+      v.isolationReady = false
+      return actions.toast('无法创建当前版本的隔离数据目录，请检查启动器目录权限')
+    }
+    v.isolationReady = true
 
     const payload = {
       gameId: g.id,

@@ -90,9 +90,9 @@ async function remove(kind) {
             <div class="rowline" style="border: 0; padding: 0">
               <div class="lb" style="font-size: 12px">
                 修复源目录
-                <small>{{ backupSourceDir(g?.name || '') }}</small>
+                <small>{{ backupSourceDir(g?.id || '') }}</small>
               </div>
-              <button class="btn ghost sm" @click="bridge.openPath(backupSourceDir(g?.name || ''))">打开</button>
+              <button class="btn ghost sm" @click="bridge.openPath(backupSourceDir(g?.id || ''))">打开</button>
             </div>
           </div>
         </div>
