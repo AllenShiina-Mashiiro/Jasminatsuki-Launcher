@@ -761,6 +761,7 @@ export const actions = {
       stage: report.cancelled ? '已取消' : report.ok ? '文件完整' :
         report.reason === 'legacy-no-sha256' ? '旧快照缺少 SHA-256，请重新生成快照' :
         report.reason === 'hash-unavailable' ? '哈希读取失败，请检查日志' :
+        report.reason === 'stat-unavailable' ? '文件状态读取失败，请检查目录权限' :
         `发现 ${report.missing.length + report.changed.length} 个问题`,
       report
     }
@@ -773,6 +774,9 @@ export const actions = {
     const report = ui.task?.report
     if (!report) return actions.toast('请先校验')
     if (report.ok) return actions.toast('文件完整，无需修复')
+    if (!(report.missing?.length || report.changed?.length) && report.unverifiable?.length) {
+      return actions.toast('当前快照缺少 SHA-256，无法执行修复；请先重新生成完整快照')
+    }
 
     const ready = await hasBackup(g)
     if (!ready) {

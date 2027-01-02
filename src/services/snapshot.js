@@ -12,9 +12,10 @@ function safeRelativePath(value) {
   return path.split('/').every((part) => part && part !== '.' && part !== '..')
 }
 
-async function hashInBatches(root, files, onProgress) {
+async function hashInBatches(root, files, onProgress, isCancelled) {
   const hashes = []
   for (let i = 0; i < files.length; i += HASH_BATCH_SIZE) {
+    if (isCancelled?.()) return null
     const batch = files.slice(i, i + HASH_BATCH_SIZE)
     const result = await bridge.hashFiles(root, batch.map((file) => file.path))
     if (!Array.isArray(result) || result.length !== batch.length ||
@@ -43,7 +44,8 @@ export async function takeSnapshot(game, version, { withHash = true, onProgress,
   }
   if (isCancelled?.()) return null
 
-  const hashes = withHash ? await hashInBatches(version.path, normalized, onProgress) : null
+  const hashes = withHash ? await hashInBatches(version.path, normalized, onProgress, isCancelled) : null
+  if (isCancelled?.()) return null
   const hasCompleteHashes = Array.isArray(hashes) && hashes.length === normalized.length
   const snapshot = {
     at: new Date().toISOString(),
@@ -122,8 +124,10 @@ export async function verifyVersion(version, { onProgress, isCancelled } = {}) {
   }
 
   if (!result.cancelled && hasHashes && result.missing.length === 0 && result.changed.length === 0) {
-    const hashes = await hashInBatches(snap.root, list, onProgress)
-    if (!hashes) {
+    const hashes = await hashInBatches(snap.root, list, onProgress, isCancelled)
+    if (!hashes && isCancelled?.()) {
+      result.cancelled = true
+    } else if (!hashes) {
       result.reason = 'hash-unavailable'
     } else {
       hashes.forEach((hash, index) => {
