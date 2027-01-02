@@ -34,11 +34,24 @@ fn legacy_state_file(app: &AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn load_state(app: AppHandle) -> Option<Value> {
     let path = state_file(&app)?;
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(_) => std::fs::read_to_string(legacy_state_file(&app)?).ok()?,
-    };
-    serde_json::from_str(&raw).ok()
+    match std::fs::read_to_string(&path) {
+        Ok(raw) => return serde_json::from_str(&raw).ok(),
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return None,
+        Err(_) => {}
+    }
+
+    // 仅在新位置不存在时读取旧 AppConfigDir 状态，并尽力复制迁移。
+    // 旧文件始终保留，迁移失败也不影响本次读取。
+    let legacy = legacy_state_file(&app)?;
+    let raw = std::fs::read_to_string(legacy).ok()?;
+    let data: Value = serde_json::from_str(&raw).ok()?;
+    if let Ok(serialized) = serde_json::to_string_pretty(&data) {
+        let temp = path.with_extension("json.migrate.tmp");
+        if std::fs::write(&temp, serialized).is_ok() {
+            let _ = std::fs::rename(&temp, &path);
+        }
+    }
+    Some(data)
 }
 
 #[tauri::command]
@@ -227,6 +240,12 @@ fn ensure_dirs(paths: Vec<String>) -> bool {
     paths.iter().all(|p| std::fs::create_dir_all(p).is_ok())
 }
 
+fn is_safe_relative_path(raw: &str) -> bool {
+    use std::path::Component;
+    let path = std::path::Path::new(raw);
+    !raw.is_empty() && path.components().all(|part| matches!(part, Component::Normal(_)))
+}
+
 #[tauri::command]
 fn stat_files(root: String, files: Vec<Value>) -> Vec<Value> {
     let base = std::path::Path::new(&root);
@@ -234,6 +253,9 @@ fn stat_files(root: String, files: Vec<Value>) -> Vec<Value> {
         .iter()
         .map(|f| {
             let rel = f.get("path").and_then(Value::as_str).unwrap_or_default();
+            if !is_safe_relative_path(rel) {
+                return json!({ "path": rel, "exists": false, "size": 0 });
+            }
             match std::fs::metadata(base.join(rel)) {
                 Ok(m) => json!({ "path": rel, "exists": m.is_file(), "size": m.len() }),
                 Err(_) => json!({ "path": rel, "exists": false, "size": 0 }),
@@ -398,7 +420,13 @@ async fn hash_files(root: String, paths: Vec<String>) -> Vec<String> {
         let base = std::path::PathBuf::from(&root);
         paths
             .iter()
-            .map(|rel| sha256_stream(&base.join(rel)).unwrap_or_default())
+            .map(|rel| {
+                if !is_safe_relative_path(rel) {
+                    String::new()
+                } else {
+                    sha256_stream(&base.join(rel)).unwrap_or_default()
+                }
+            })
             .collect()
     })
     .await

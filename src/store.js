@@ -647,7 +647,7 @@ export const actions = {
     if (purge && v?.path) {
       const managedRoot = `${DIRS.games}\\${g.id}\\`
       const normalizedPath = String(v.path).replace(/\\/g, '/').toLowerCase()
-      const normalizedRoot = managedRoot.replace(/\\\\/g, '/').toLowerCase()
+      const normalizedRoot = managedRoot.replace(/\\/g, '/').toLowerCase()
       // 版本只有在启动器 games/<gameId>/ 下托管时才允许物理删除；
       // 外部原始安装目录只移除版本记录，避免误删用户原文件。
       if (normalizedPath.startsWith(normalizedRoot)) await bridge.removeDir(v.path)
@@ -745,7 +745,10 @@ export const actions = {
       percent: 100,
       done: report.total,
       total: report.total,
-      stage: report.cancelled ? '已取消' : report.ok ? '文件完整' : `发现 ${report.missing.length + report.changed.length} 个问题`,
+      stage: report.cancelled ? '已取消' : report.ok ? '文件完整' :
+        report.reason === 'legacy-no-sha256' ? '旧快照缺少 SHA-256，请重新生成快照' :
+        report.reason === 'hash-unavailable' ? '哈希读取失败，请检查日志' :
+        `发现 ${report.missing.length + report.changed.length} 个问题`,
       report
     }
     return report
