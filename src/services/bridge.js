@@ -26,12 +26,38 @@ const LS_KEY = 'jasminatsuki.state.v1'
 export const bridge = {
   isTauri,
 
-  /** 读取持久化状态（首次启动返回 null） */
+  /** 追加一条持久化运行日志。 */
+  async appendLog(line) {
+    if (isTauri) return (await safeInvoke('append_log', { line })) ?? false
+    return false
+  },
+
+  /** 获取当前启动器安装目录。 */
+  async appRoot() {
+    if (isTauri) return await safeInvoke('app_root')
+    return null
+  },
+
+  /** 读取持久化状态。Tauri 以 Rust 文件为唯一主存储；localStorage 仅用于一次性旧数据迁移。 */
   async load() {
     if (isTauri) {
       const data = await safeInvoke('load_state')
       if (data) return data
+
+      try {
+        const raw = localStorage.getItem(LS_KEY)
+        if (!raw) return null
+        const legacy = JSON.parse(raw)
+        const migrated = await safeInvoke('save_state', { data: legacy })
+        if (migrated === true) localStorage.removeItem(LS_KEY)
+        else console.warn('[bridge] 旧 localStorage 数据暂未迁移成功，保留原副本')
+        return legacy
+      } catch (err) {
+        console.warn('[bridge] 读取旧 localStorage 数据失败：', err)
+        return null
+      }
     }
+
     try {
       const raw = localStorage.getItem(LS_KEY)
       return raw ? JSON.parse(raw) : null
@@ -40,16 +66,20 @@ export const bridge = {
     }
   },
 
-  /** 写入持久化状态 */
+  /** 写入状态。Tauri 写入失败时不再静默切换到另一套 localStorage 数据源。 */
   async save(data) {
     if (isTauri) {
       const ok = await safeInvoke('save_state', { data })
-      if (ok) return
+      if (ok === true) return true
+      console.error('[bridge] Rust 状态文件写入失败；未回退到 localStorage，以避免数据源分叉')
+      return false
     }
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(data))
+      return true
     } catch (err) {
       console.warn('[bridge] 本地存储写入失败：', err)
+      return false
     }
   },
 
@@ -84,7 +114,7 @@ export const bridge = {
 
   /** 检查游戏进程是否在运行 */
   async isRunning() {
-    if (isTauri) return (await safeInvoke('game_running')) ?? false
+    if (isTauri) return await safeInvoke('game_running')
     return false
   },
 
@@ -153,7 +183,7 @@ export const bridge = {
     return null
   },
 
-  /** 批量指纹（FNV-64 hex） */
+  /** 批量文件 SHA-256 指纹（64 位十六进制） */
   async hashFiles(root, paths) {
     if (isTauri) return (await safeInvoke('hash_files', { root, paths })) ?? null
     return null

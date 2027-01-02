@@ -1,70 +1,70 @@
 /**
- * 项目目录约定（根目录可配置，不再写死盘符）
+ * Jasminatsuki 统一目录布局。
+ * root 由 Rust 根据当前启动器可执行文件所在目录提供，不写死开发机路径。
  */
-
-export const DIRS = { root: '', data: '', games: '', backup: '', user: '', log: '' }
-
-export function setRoot(p) {
-  if (!p) return
-  DIRS.root = p
-  DIRS.data = p + '\\data'
-  DIRS.games = p + '\\games'
-  DIRS.backup = p + '\\backup'
-  DIRS.user = p + '\\user'
-  DIRS.log = p + '\\log'
+export const DIRS = {
+  root: '',
+  data: '',
+  games: '',
+  log: '',
+  user: '',
+  online: '',
+  fcaspg: '',
+  launcherDownload: ''
 }
 
-// 默认值：可以用设置里的「启动器根目录」覆盖
-setRoot('D:\\Project\\Jasminatsuki')
+const join = (...parts) => parts.filter(Boolean).join('\\').replace(/\\+/g, '\\')
 
-export const TOP_DIRS = () => [DIRS.data, DIRS.games, DIRS.backup, DIRS.user, DIRS.log]
-
-export function safeName(name) {
-  return (
-    String(name || '')
-      .replace(/[\\/:*?"<>|]/g, '_')
-      .replace(/\s+/g, ' ')
-      .trim() || 'untitled'
-  )
+export function setRoot(root) {
+  if (!root) return
+  DIRS.root = root.replace(/[\\/]+$/, '')
+  for (const key of ['data', 'games', 'log', 'user', 'online', 'fcaspg', 'launcherDownload']) {
+    DIRS[key] = join(DIRS.root, key)
+  }
 }
 
-export function gameDir(name) {
-  return `${DIRS.data}\\${safeName(name)}`
+export const TOP_DIRS = () => [
+  DIRS.data,
+  DIRS.games,
+  DIRS.log,
+  DIRS.user,
+  DIRS.online,
+  DIRS.fcaspg,
+  DIRS.launcherDownload
+]
+
+export function safeName(value) {
+  return String(value || 'untitled')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim() || 'untitled'
 }
 
-export function gameAssetsDir(name) {
-  return `${gameDir(name)}\\assets`
+const idOf = (gameOrId) => typeof gameOrId === 'string' ? gameOrId : gameOrId?.id
+export function gameDir(gameOrId) {
+  const id = idOf(gameOrId)
+  if (!id) throw new Error('game id is required')
+  return join(DIRS.data, id)
 }
-
-export function gameBackupDir(name) {
-  return `${gameDir(name)}\\backup`
+export function gameAssetsDir(gameOrId) { return join(gameDir(gameOrId), 'assets') }
+export function gameBackupDir(gameOrId) { return join(gameDir(gameOrId), 'backup') }
+export function gameMetaFile(gameOrId) { return join(gameDir(gameOrId), 'meta.json') }
+export function gameVersionsFile(gameOrId) { return join(gameDir(gameOrId), 'versions.json') }
+export function gameHistoryFile(gameOrId) { return join(gameDir(gameOrId), 'history.json') }
+export function gameVersionsDir(gameOrId) { return join(DIRS.games, idOf(gameOrId)) }
+export function versionDataDir(gameOrId, versionOrId) {
+  const versionId = typeof versionOrId === 'string' ? versionOrId : versionOrId?.id
+  if (!versionId) throw new Error('version id is required')
+  return join(gameDir(gameOrId), 'versions', versionId)
 }
-
-export function gameMetaFile(name) {
-  return `${gameDir(name)}\\meta.json`
+export function gameDirs(gameOrId) {
+  return [gameDir(gameOrId), gameAssetsDir(gameOrId), gameBackupDir(gameOrId), gameVersionsDir(gameOrId)]
 }
-
-export function gameVersionsFile(name) {
-  return `${gameDir(name)}\\versions.json`
+export function versionDirOf(gameOrId, versionOrId, label) {
+  const gameId = idOf(gameOrId)
+  const versionId = typeof versionOrId === 'string' ? versionOrId : versionOrId?.id
+  const versionLabel = label ?? (typeof versionOrId === 'object' ? versionOrId?.label : '')
+  if (!gameId || !versionId) throw new Error('game id and version id are required')
+  return join(DIRS.games, gameId, `${safeName(versionLabel || 'version')}-${versionId}`)
 }
-
-export function gameHistoryFile(name) {
-  return `${gameDir(name)}\\history.json`
-}
-
-export function gameVersionsDir(name) {
-  return gameDir(name) + '\\versions'
-}
-
-export function gameDirs(name) {
-  return [gameDir(name), gameAssetsDir(name), gameBackupDir(name), gameVersionsDir(name)]
-}
-
-/** 离线游戏：<游戏根>\updata\<版本号>\ */
-export function versionDirOf(gamePath, label) {
-  return `${gamePath}\\updata\\${safeName(label)}`
-}
-
-export function backupSourceDir(name) {
-  return `${DIRS.backup}\\${safeName(name)}`
-}
+export function backupSourceDir(gameOrId) { return gameBackupDir(gameOrId) }

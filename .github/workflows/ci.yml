@@ -1,0 +1,34 @@
+name: CI
+# Keep frontend, interaction, and native checks running on each development-branch update.
+
+on:
+  push:
+    branches:
+      - main
+      - refactor/storage-layout-v3
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  frontend:
+    name: Frontend build and interaction checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/check.mjs
+      - run: node scripts/check2.mjs
+
+  rust:
+    name: Tauri Rust check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check --manifest-path src-tauri/Cargo.toml

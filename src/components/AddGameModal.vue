@@ -4,7 +4,8 @@ import Icon from './Icon.vue'
 import { DIRS } from '../services/paths'
 import { bridge } from '../services/bridge'
 import { detectExe } from '../services/games'
-import { actions } from '../store'
+import { actions, activeGame } from '../store'
+import { importMedia } from '../services/assets'
 
 const step = ref(1)
 const scanned = ref([])
@@ -27,6 +28,8 @@ const desc = ref('')
 const tone = ref('violet')
 const coverImg = ref('')
 const bgImg = ref('')
+const bgVideoSrc = ref('')
+const bgMediaKind = ref('video')
 const iconUrl = ref('')
 const tones = ['violet', 'teal', 'rose', 'deep']
 
@@ -48,13 +51,26 @@ function pickImage(target, maxW) {
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height)
         const url = cv.toDataURL('image/jpeg', 0.8)
         if (target === 'cover') coverImg.value = url
-        else bgImg.value = url
+        else {
+          bgImg.value = url
+          bgVideoSrc.value = ''
+          bgMediaKind.value = 'image'
+        }
       }
       img.src = String(r.result)
     }
     r.readAsDataURL(f)
   }
   input.click()
+}
+
+async function pickVideo() {
+  const src = await bridge.pickFile('选择背景视频 / GIF', ['mp4', 'webm', 'gif', 'mov'])
+  if (!src) return actions.toast('当前环境无法打开文件选择器')
+  bgVideoSrc.value = src
+  bgMediaKind.value = String(src).toLowerCase().endsWith('.gif') ? 'gif' : 'video'
+  bgImg.value = ''
+  actions.toast('已选择动态背景')
 }
 
 async function grabIcon() {
@@ -101,9 +117,18 @@ async function openDir(p) {
   const m = root.match(/^(.*)[\\/]updata[\\/][^\\/]+$/i)
   if (m) root = m[1]
 
+  let baseName = root.split(/[\\/]/).filter(Boolean).pop() || '未命名'
+  const children = await bridge.listDirs(root)
+  const rootFiles = await bridge.listFiles(root, 50000)
+  const hasRootFiles = (rootFiles || []).some((f) => !/[\\/]/.test(f.path))
+  if (!hasRootFiles && children?.length === 1 && children[0].name.toLowerCase() === baseName.toLowerCase()) {
+    root = children[0].path
+    baseName = root.split(/[\\/]/).filter(Boolean).pop() || baseName
+  }
+
   rootDir.value = root
   dir.value = root
-  name.value = root.split(/[\\/]/).filter(Boolean).pop() || '未命名'
+  name.value = baseName
   title.value = name.value
 
   // 检测已有 updata 结构
@@ -141,7 +166,7 @@ async function submit() {
   if (!exec.value.trim()) return actions.toast('请指定启动程序 exe')
   busy.value = true
   try {
-    await actions.addGame({
+    const gameId = await actions.addGame({
       name: name.value.trim() || '未命名',
       path: dir.value,
       exec: exec.value.trim(),
@@ -150,6 +175,17 @@ async function submit() {
       existingVersions: updataVersions.value,
       activeLabel: pickedLabel.value
     })
+    let background = bgImg.value
+    let backgroundKind = 'image'
+    if (bgVideoSrc.value && activeGame.value?.id === gameId) {
+      const savedVideo = await importMedia(activeGame.value, 'background', bgVideoSrc.value)
+      if (savedVideo) {
+        background = savedVideo
+        backgroundKind = bgMediaKind.value
+      } else {
+        actions.toast('动态背景复制失败，已保留图片背景')
+      }
+    }
     actions.updateGame({
       icon: iconUrl.value,
       presentation: {
@@ -157,7 +193,8 @@ async function submit() {
         subtitle: subtitle.value,
         description: desc.value,
         cover: coverImg.value,
-        background: bgImg.value,
+        background,
+        backgroundKind,
         coverTone: tone.value
       }
     })
@@ -279,11 +316,12 @@ async function submit() {
                 <div class="duoitem">
                   <div class="duolabel">背景</div>
                   <div class="duobox wide" :style="bgImg ? { backgroundImage: `url(${bgImg})` } : {}">
-                    <span v-if="!bgImg">未选择</span>
+                    <span v-if="!bgImg">{{ bgVideoSrc ? '已选择动态背景' : '未选择' }}</span>
                   </div>
                   <div class="duoact">
-                    <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传</button>
-                    <button v-if="bgImg" class="btn ghost sm" @click="bgImg = ''">清除</button>
+                    <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>
+                    <button class="btn ghost sm" @click="pickVideo">选择视频 / GIF</button>
+                    <button v-if="bgImg || bgVideoSrc" class="btn ghost sm" @click="bgImg = ''; bgVideoSrc = ''; bgMediaKind = 'image'">清除</button>
                   </div>
                 </div>
               </div>
@@ -318,7 +356,7 @@ async function submit() {
                 <label class="radio" :class="{ on: mode === 'online' }" @click="mode = 'online'"><i class="rd" />在线（只启动）</label>
               </div>
               <label v-if="mode === 'offline'" class="cbx" :class="{ on: organize }" @click.prevent="organize = !organize">
-                <i class="box" /><span>按 updata 结构整理（默认关闭）</span>
+                <i class="box" /><span>导入后移动到启动器版本目录（默认关闭）</span>
               </label>
               <p style="font-size: 11px; color: var(--dim-2); margin-top: 6px; letter-spacing: 0">
                 开启后会把当前文件搬进 <code>updata\1.0.0\</code>。不勾就直接用原目录。

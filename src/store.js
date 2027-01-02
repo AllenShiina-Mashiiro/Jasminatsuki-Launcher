@@ -2,14 +2,15 @@ import { reactive, computed, watch } from 'vue'
 import { bridge } from './services/bridge'
 import { logger } from './services/logger'
 import { uuid } from './services/uuid'
-import { DIRS, TOP_DIRS, setRoot, gameDir, gameDirs, backupSourceDir, versionDirOf } from './services/paths'
-import { DEFAULT_LAUNCH, bumpVersion, makeGame, makeVersion } from './services/games'
+import { DIRS, TOP_DIRS, setRoot, gameDir, gameDirs, backupSourceDir, versionDirOf, versionDataDir } from './services/paths'
+import { DEFAULT_LAUNCH, makeGame, makeVersion } from './services/games'
 import { takeSnapshot, verifyVersion as verifySnap, hasBackup, repairMissing } from './services/snapshot'
 import { presentationOf } from './services/games'
 import { syncGameAssets } from './services/assets'
+import { planDirs } from './services/isolation'
 import { setLocale, t } from './i18n'
 import { buildLocaleCommand } from './services/locale'
-import { startMonitor } from './services/monitor'
+import { startMonitor, stopMonitor } from './services/monitor'
 
 const clone = (o) => JSON.parse(JSON.stringify(o))
 const today = () => new Date().toISOString().slice(5, 10)
@@ -22,7 +23,7 @@ const DEFAULT_SETTINGS = {
   reopenAfterGame: true,
   download: { unlimited: true, limitMBps: 1 },
   remoteManifest: '',
-  rootDir: 'D:\\\\Project\\\\Jasminatsuki',
+  rootDir: '',
   social: { github: '', telegram: '', qq: '', email: '' },
   localeEmulator: { path: '', guid: '' },
   monitor: true
@@ -65,8 +66,10 @@ export const ui = reactive({
 export const fmt = {
   duration(sec = 0) {
     if (!sec) return '—'
-    const h = Math.floor(sec / 3600)
-    const m = Math.floor((sec % 3600) / 60)
+    const total = Math.floor(sec)
+    if (total < 60) return `${total} 秒`
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
     if (h >= 100) return `${h} 小时`
     return h ? `${h} 小时 ${m} 分` : `${m} 分钟`
   },
@@ -93,7 +96,7 @@ export const fmt = {
   }
 }
 
-export const dataDirOf = (id) => versionDirOf(activeGame.value?.path || '', id)
+export const dataDirOf = (id) => activeGame.value ? versionDataDir(activeGame.value.id, id) : ''
 
 /* ============================================================
    派生
@@ -129,6 +132,51 @@ export const stats = computed(() => {
 /* ============================================================
    持久化
    ============================================================ */
+
+// 当前游戏会话：按真实经过时间累计，避免启动成功后固定增加 60 秒。
+let playSession = null
+let playPollTimer = null
+
+function stopPlayTracking() {
+  if (playPollTimer) clearInterval(playPollTimer)
+  playPollTimer = null
+  playSession = null
+}
+
+function creditPlayTime(now = Date.now()) {
+  if (!playSession) return
+  const elapsed = Math.max(0, Math.floor((now - playSession.startedAt) / 1000))
+  const delta = elapsed - playSession.creditedSeconds
+  if (delta <= 0) return
+  const game = state.games.find((item) => item.id === playSession.gameId)
+  const version = game?.versions?.find((item) => item.id === playSession.versionId)
+  if (version) {
+    version.playSeconds = (version.playSeconds || 0) + delta
+    playSession.creditedSeconds = elapsed
+  }
+}
+
+function startPlayTracking(gameId, versionId) {
+  stopPlayTracking()
+  playSession = { gameId, versionId, startedAt: Date.now(), creditedSeconds: 0 }
+  playPollTimer = setInterval(async () => {
+    if (!playSession) return
+    try {
+      const running = await bridge.isRunning()
+      if (running === true) {
+        creditPlayTime()
+      } else if (running === false) {
+        creditPlayTime()
+        logger.info('游戏进程已退出，已结算本次游玩时长')
+        stopPlayTracking()
+      } else {
+        logger.warn('游戏进程状态暂时不可用，保留计时会话并稍后重试')
+      }
+    } catch (error) {
+      logger.warn('检查游戏进程失败：' + (error?.message || error))
+    }
+  }, 2000)
+}
 
 let saveTimer = null
 function persist() {
@@ -182,7 +230,7 @@ function seedGames() {
 
   const offline = makeGame({
     name: '白露之诗',
-    path: 'D:\\Project\\Jasminatsuki\\games\\白露之诗',
+    path: 'D:\\Games\\白露之诗',
     exec: 'game.exe',
     mode: 'offline'
   })
@@ -271,9 +319,38 @@ export const actions = {
     }
 
     setLocale(state.settings.language || 'zh-CN')
-    if (state.settings.rootDir) setRoot(state.settings.rootDir)
+    const installRoot = await bridge.appRoot()
+    const legacyRoot = state.settings.rootDir || installRoot || ''
+    const root = installRoot || (bridge.isTauri ? '' : state.settings.rootDir || 'Jasminatsuki')
+    if (!root) throw new Error('无法确定启动器数据目录，请检查安装位置')
+    state.settings.rootDir = root
+    setRoot(root)
     await bridge.ensureDirs(TOP_DIRS())
-    for (const g of state.games) await bridge.ensureDirs(gameDirs(g.name))
+    for (const g of state.games) {
+      await bridge.ensureDirs(gameDirs(g.id))
+      for (const v of g.versions || []) {
+        const ready = await bridge.ensureDirs(planDirs(g.id, v.id))
+        v.isolationReady = ready === true
+      }
+      // 只迁移旧版元数据、封面资源和备份；无论新旧根目录是否相同，都检查名称目录并复制到 UUID 目录。
+      // 游戏本体不自动搬动，避免大文件迁移中断或覆盖。
+      if (legacyRoot) {
+        const oldData = legacyRoot.replace(/[\\/]+$/, '') + '\\data\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
+        const oldBackup = legacyRoot.replace(/[\\/]+$/, '') + '\\backup\\' + g.name.replace(/[\\/:*?"<>|]/g, '_')
+        const newDataFiles = await bridge.listFiles(gameDir(g.id), 1)
+        const oldDataFiles = await bridge.listFiles(oldData, 1)
+        if ((!newDataFiles || !newDataFiles.length) && oldDataFiles?.length) {
+          const copied = await bridge.copyDir(oldData, gameDir(g.id))
+          logger[copied ? 'ok' : 'warn'](copied ? `已迁移 ${g.name} 的旧元数据与资源` : `旧元数据迁移失败：${g.name}`)
+        }
+        const newBackupFiles = await bridge.listFiles(backupSourceDir(g.id), 1)
+        const oldBackupFiles = await bridge.listFiles(oldBackup, 1)
+        if ((!newBackupFiles || !newBackupFiles.length) && oldBackupFiles?.length) {
+          const copied = await bridge.copyDir(oldBackup, backupSourceDir(g.id))
+          logger[copied ? 'ok' : 'warn'](copied ? `已迁移 ${g.name} 的旧备份` : `旧备份迁移失败：${g.name}`)
+        }
+      }
+    }
 
     if (state.settings.monitor) startMonitor()
 
@@ -348,12 +425,16 @@ export const actions = {
   },
 
   async setSetting(key, value) {
+    if (key === 'rootDir') {
+      actions.toast('数据根目录固定为启动器安装目录')
+      return
+    }
     state.settings[key] = value
     if (key === 'autoStart') {
       await bridge.setAutostart(value)
       logger.info(`开机自启 -> ${value ? '开' : '关'}`)
     }
-    if (key === 'monitor' && value) startMonitor()
+    if (key === 'monitor') value ? startMonitor() : stopMonitor()
     if (key === 'language') {
       setLocale(value)
       logger.info('界面语言 -> ' + value)
@@ -391,7 +472,7 @@ export const actions = {
 
   async addGame({ name, path, exec, mode, organize, existingVersions, activeLabel }) {
     const g = makeGame({ name, path, exec, mode })
-    await bridge.ensureDirs(gameDirs(name))
+    await bridge.ensureDirs(gameDirs(g.id))
 
     const imported = Array.isArray(existingVersions) && existingVersions.length
     let firstVersion = null
@@ -399,7 +480,11 @@ export const actions = {
     if (imported) {
       for (const it of existingVersions) {
         const nv = makeVersion({ label: it.label, path: it.path, channel: 'local', root: path })
-        nv.isolationReady = true
+        const target = versionDirOf(g.id, nv.id, nv.label)
+        const moved = await bridge.moveDirContents(it.path, target)
+        if (moved) nv.path = target
+        nv.isolationReady = await bridge.ensureDirs(planDirs(g.id, nv.id)) === true
+        if (!moved) logger.warn(`版本 ${it.label} 未能迁移，继续引用原目录 ${it.path}`)
         nv.isLatest = false
         g.versions.push(nv)
         if (!firstVersion) firstVersion = nv
@@ -412,15 +497,15 @@ export const actions = {
       logger.ok(`添加游戏 ${name}：识别到 updata 结构，导入 ${g.versions.length} 个版本`)
     } else {
       const label = mode === 'online' ? '当前版本' : '1.0.0'
-      const targetPath = mode === 'offline' && organize ? versionDirOf(path, label) : path
       const v = makeVersion({
         label,
-        path: targetPath,
+        path,
         channel: mode === 'online' ? 'online' : 'local',
         root: path
       })
+      if (mode === 'offline' && organize) v.path = versionDirOf(g.id, v.id, label)
+      v.isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id)) === true
       v.isLatest = true
-      v.isolationReady = true
       g.versions.push(v)
       g.activeVersionId = v.id
       firstVersion = v
@@ -441,7 +526,7 @@ export const actions = {
   },
   /** 把游戏根目录的文件搬进 updata\<版本号>\ */
   async organizeUpdata(g, v) {
-    const target = versionDirOf(g.path, v.label)
+    const target = versionDirOf(g.id, v.id, v.label)
     logger.info(`整理为 updata 结构：${g.path} -> ${target}`)
     const ok = await bridge.moveDirContents(g.path, target, (p) => {
       ui.updating = { stage: '整理版本目录', percent: p }
@@ -463,11 +548,22 @@ export const actions = {
     if (!g) return
 
     if (mode === 'purge') {
-      await bridge.removeDir(g.path)
-      await bridge.removeDir(gameDir(g.name))
-      logger.warn(`彻底卸载 ${g.name}，已删除 ${g.path}`)
+      if (g.mode === 'online') {
+        await bridge.removeDir(g.path)
+      } else {
+        const managedRoot = DIRS.games + '\\' + g.id
+        await bridge.removeDir(managedRoot)
+        const managedPrefix = (managedRoot + '\\').replace(/\\/g, '/').toLowerCase()
+        const externalPaths = new Set((g.versions || [])
+          .map((version) => version.path)
+          .filter((path) => path && !String(path).replace(/\\/g, '/').toLowerCase().startsWith(managedPrefix)))
+        if (g.path && !String(g.path).replace(/\\/g, '/').toLowerCase().startsWith(managedPrefix)) externalPaths.add(g.path)
+        for (const path of externalPaths) await bridge.removeDir(path)
+      }
+      await bridge.removeDir(gameDir(g.id))
+      logger.warn(`彻底卸载 ${g.name}，已删除其托管与外部游戏目录`)
     } else {
-      await bridge.removeDir(gameDir(g.name))
+      await bridge.removeDir(gameDir(g.id))
       logger.warn(`移除记录 ${g.name}（游戏文件保留）`)
     }
 
@@ -494,25 +590,27 @@ export const actions = {
     if (!g) return
 
     const v = makeVersion({ label, path: g.path, channel: 'local', root: g.path })
-    v.isolationReady = true
+    v.isolationReady = false
 
     g.versions.forEach((x) => (x.isLatest = false))
     v.isLatest = true
+    v.isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id)) === true
     g.versions.push(v)
     g.activeVersionId = v.id
     g.history.unshift({ t: `导入版本 ${label}`, d: today(), badge: '新' })
 
     // 把新版本文件搬进 updata\<label>
     if (srcPath) {
-      const target = versionDirOf(g.path, label)
+      const target = versionDirOf(g.id, v.id, label)
       const ok = await bridge.moveDirContents(srcPath, target, (p) => {
         ui.updating = { stage: `导入 ${label}`, percent: p }
       })
       ui.updating = null
-      v.path = target
-      logger[ok ? 'ok' : 'warn'](`版本 ${label} 迁移 -> ${target}${ok ? '' : '（失败，保持原路径）'}`)
+      // 迁移失败时继续引用源目录，绝不把版本指向一个未成功导入的空目标。
+      v.path = ok ? target : srcPath
+      logger[ok ? 'ok' : 'warn'](`版本 ${label} 迁移 -> ${v.path}${ok ? '' : '（失败，继续使用源目录）'}`)
     } else {
-      v.path = versionDirOf(g.path, label)
+      v.path = versionDirOf(g.id, v.id, label)
       await bridge.ensureDirs([v.path])
     }
 
@@ -549,38 +647,8 @@ export const actions = {
     }
 
     ui.importing = { progress: 0, stage: '解析清单…' }
-    const stages = [
-      ['解析清单…', 12],
-      ['校验签名…', 26],
-      ['创建目录…', 40],
-      ['下载差异包…', 72],
-      ['写入并校验…', 94],
-      ['完成', 100]
-    ]
-    for (const [stage, p] of stages) {
-      ui.importing = { progress: p, stage }
-      await new Promise((r) => setTimeout(r, 360))
-    }
-
-    const next =
-      g.versions.map((v) => v.label).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ||
-      '1.0.0'
-    const label = bumpVersion(next)
-
-    const target = g.mode === 'offline' ? versionDirOf(g.path, label) : g.path
-    await bridge.ensureDirs([target])
-    const v = makeVersion({ label, path: target, channel: 'remote', root: g.path })
-    v.isolationReady = true
-    g.versions.forEach((x) => (x.isLatest = false))
-    v.isLatest = true
-    g.versions.push(v)
-    g.activeVersionId = v.id
-    g.history.unshift({ t: `远程更新至 ${label}`, d: today(), badge: '新' })
-
     ui.importing = null
-    logger.ok(`远程更新 ${label}`)
-    actions.toast(`已更新到 ${label}`)
-    return v.id
+    return actions.toast('远程下载更新尚未接入：当前不会创建空版本或伪装更新成功。请通过本地导入添加新版本。')
   },
 
   async removeVersion(id, { purge = false } = {}) {
@@ -589,7 +657,15 @@ export const actions = {
     const v = g.versions.find((x) => x.id === id)
     g.versions = g.versions.filter((x) => x.id !== id)
     if (g.activeVersionId === id) g.activeVersionId = g.versions[g.versions.length - 1].id
-    if (purge && v?.path) await bridge.removeDir(v.path)
+    if (purge && v?.path) {
+      const managedRoot = `${DIRS.games}\\${g.id}\\`
+      const normalizedPath = String(v.path).replace(/\\/g, '/').toLowerCase()
+      const normalizedRoot = managedRoot.replace(/\\/g, '/').toLowerCase()
+      // 版本只有在启动器 games/<gameId>/ 下托管时才允许物理删除；
+      // 外部原始安装目录只移除版本记录，避免误删用户原文件。
+      if (normalizedPath.startsWith(normalizedRoot)) await bridge.removeDir(v.path)
+      else logger.warn(`版本 ${v.label} 位于外部目录，跳过物理删除：${v.path}`)
+    }
     logger.info(`移除版本 ${v?.label}`)
     actions.toast('版本已移除')
   },
@@ -628,17 +704,17 @@ export const actions = {
       report: null
     }
 
-    const snap = await takeSnapshot(g, v, { withHash: false })
+    const snap = await takeSnapshot(g, v, { withHash: true, onProgress: (x) => { ui.task = { ...ui.task, percent: x.percent, done: x.done, total: x.total } }, isCancelled: actions.isCancelled })
 
     ui.task = {
       ...ui.task,
       finished: true,
       percent: 100,
-      stage: snap ? `已记录 ${snap.fileCount} 个文件` : '目录为空或不存在',
+      stage: actions.isCancelled() ? '已取消' : snap ? `已记录 ${snap.fileCount} 个文件` : '目录为空或不存在',
       done: snap?.fileCount || 0,
       total: snap?.fileCount || 0
     }
-    actions.toast(snap ? `快照完成：${snap.fileCount} 个文件` : '无法生成快照')
+    actions.toast(actions.isCancelled() ? '快照已取消' : snap ? `快照完成：${snap.fileCount} 个文件` : '无法生成快照')
     return snap
   },
 
@@ -661,7 +737,7 @@ export const actions = {
     }
 
     if (!v.snapshot) {
-      const snap = await takeSnapshot(activeGame.value, v, { withHash: false })
+      const snap = await takeSnapshot(activeGame.value, v, { withHash: true })
       if (!snap) {
         ui.task = { ...ui.task, finished: true, percent: 100, stage: t('task.unreadable') }
         actions.toast('目录不存在或为空，无法校验')
@@ -682,7 +758,11 @@ export const actions = {
       percent: 100,
       done: report.total,
       total: report.total,
-      stage: report.cancelled ? '已取消' : report.ok ? '文件完整' : `发现 ${report.missing.length + report.changed.length} 个问题`,
+      stage: report.cancelled ? '已取消' : report.ok ? '文件完整' :
+        report.reason === 'legacy-no-sha256' ? '旧快照缺少 SHA-256，请重新生成快照' :
+        report.reason === 'hash-unavailable' ? '哈希读取失败，请检查日志' :
+        report.reason === 'stat-unavailable' ? '文件状态读取失败，请检查目录权限' :
+        `发现 ${report.missing.length + report.changed.length} 个问题`,
       report
     }
     return report
@@ -694,10 +774,16 @@ export const actions = {
     const report = ui.task?.report
     if (!report) return actions.toast('请先校验')
     if (report.ok) return actions.toast('文件完整，无需修复')
+    if (!(report.missing?.length || report.changed?.length)) {
+      if (report.reason === 'legacy-no-sha256' || report.unverifiable?.length) {
+        return actions.toast('当前快照缺少 SHA-256，无法执行修复；请先重新生成完整快照')
+      }
+      if (report.reason) return actions.toast('当前报告没有可修复文件，请重新校验并检查日志')
+    }
 
     const ready = await hasBackup(g)
     if (!ready) {
-      return actions.toast(`请先把源文件放入 ${backupSourceDir(g.name)}`)
+      return actions.toast(`请先把源文件放入 ${backupSourceDir(g.id)}`)
     }
 
     ui.modal = null
@@ -727,7 +813,7 @@ export const actions = {
       stage: actions.isCancelled() ? '已取消' : `补回 ${res.copied} 个文件`,
       report
     }
-    actions.toast(res.failed ? `修复完成，${res.failed} 个失败` : '修复完成')
+    actions.toast(res.cancelled ? '修复已取消' : res.failed ? `修复完成，${res.failed} 个失败` : '修复完成')
   },
   /* ---------- 启动 ---------- */
 
@@ -764,6 +850,13 @@ export const actions = {
       args = cmd.args
     }
 
+    const isolationReady = await bridge.ensureDirs(planDirs(g.id, v.id))
+    if (!isolationReady) {
+      v.isolationReady = false
+      return actions.toast('无法创建当前版本的隔离数据目录，请检查启动器目录权限')
+    }
+    v.isolationReady = true
+
     const payload = {
       gameId: g.id,
       versionId: v.id,
@@ -772,25 +865,25 @@ export const actions = {
       args,
       exe,
       cwd: v.path,
-      dataDir: gameDir(g.name),
+      dataDir: versionDataDir(g.id, v.id),
       jaLocale: v.launch.jaLocale
     }
 
     logger.info(`启动 ${g.name} ${v.label} · ${program} ${args.join(' ')}`)
     const res = await bridge.launch(payload)
 
-    if (res?.ok === false) {
-      logger.error(`启动失败：${res.error ?? ''}`)
-      return actions.toast(`启动失败：${res.error ?? '请检查安装目录'}`)
+    if (!res || res.ok !== true) {
+      logger.error(`启动失败：${res?.error ?? '未收到有效的启动结果'}`)
+      return actions.toast(`启动失败：${res?.error ?? '请检查安装目录或查看日志'}`)
     }
 
     v.lastPlayedAt = new Date().toISOString()
-    v.playSeconds = (v.playSeconds || 0) + 60
+    if (!res.mock) startPlayTracking(g.id, v.id)
 
     // 首次成功启动 -> 生成快照
     if (!v.snapshot) {
       actions.toast('首次启动，正在生成文件快照…')
-      takeSnapshot(g, v, { withHash: false }).catch(() => {})
+      takeSnapshot(g, v, { withHash: true }).catch(() => {})
     } else {
       actions.toast(`正在启动 ${g.name} ${v.label}`)
     }

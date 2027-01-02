@@ -16,9 +16,16 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 /// 游戏子进程句柄，用于「强制退出游戏」与运行态判断
 struct GameProcess(Mutex<Option<Child>>);
 
-fn state_file(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app.path().app_config_dir().ok()?;
+fn state_file(_app: &AppHandle) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let root = exe.parent()?;
+    let dir = root.join("user");
     std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("state.json"))
+}
+
+fn legacy_state_file(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().app_config_dir().ok()?;
     Some(dir.join("state.json"))
 }
 
@@ -27,8 +34,24 @@ fn state_file(app: &AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn load_state(app: AppHandle) -> Option<Value> {
     let path = state_file(&app)?;
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    match std::fs::read_to_string(&path) {
+        Ok(raw) => return serde_json::from_str(&raw).ok(),
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return None,
+        Err(_) => {}
+    }
+
+    // 仅在新位置不存在时读取旧 AppConfigDir 状态，并尽力复制迁移。
+    // 旧文件始终保留，迁移失败也不影响本次读取。
+    let legacy = legacy_state_file(&app)?;
+    let raw = std::fs::read_to_string(legacy).ok()?;
+    let data: Value = serde_json::from_str(&raw).ok()?;
+    if let Ok(serialized) = serde_json::to_string_pretty(&data) {
+        let temp = path.with_extension("json.migrate.tmp");
+        if std::fs::write(&temp, serialized).is_ok() {
+            let _ = std::fs::rename(&temp, &path);
+        }
+    }
+    Some(data)
 }
 
 #[tauri::command]
@@ -39,10 +62,52 @@ fn save_state(app: AppHandle, data: Value) -> bool {
     let Ok(raw) = serde_json::to_string_pretty(&data) else {
         return false;
     };
-    std::fs::write(path, raw).is_ok()
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, raw).is_err() { return false; }
+    std::fs::rename(&temp, &path).is_ok()
+}
+
+#[tauri::command]
+fn append_log(line: String) -> bool {
+    let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) else {
+        return false;
+    };
+    let dir = exe_dir.join("log");
+    if std::fs::create_dir_all(&dir).is_err() { return false; }
+    let path = dir.join(format!("{}.log", chrono_free_date()));
+    use std::io::Write;
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else {
+        return false;
+    };
+    writeln!(file, "{}", line).is_ok()
+}
+
+fn chrono_free_date() -> String {
+    // UTC date is stable and does not require an additional time dependency.
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let days = (seconds / 86400) as i64;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{:04}-{:02}-{:02}", year, m, d)
 }
 
 /* ============================ 系统 ============================ */
+
+#[tauri::command]
+fn app_root() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    Some(dir.to_string_lossy().to_string())
+}
+
 
 #[tauri::command]
 async fn pick_folder(title: String) -> Option<String> {
@@ -100,11 +165,21 @@ fn launch_game(proc: State<'_, GameProcess>, payload: Value) -> Value {
         return json!({ "ok": false, "error": format!("找不到可执行文件：{exe}") });
     }
 
+    let program = payload.get("program").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&exe);
+    if !std::path::Path::new(program).exists() {
+        return json!({ "ok": false, "error": format!("找不到启动程序：{program}") });
+    }
+
     let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or_default();
     let data_dir = payload.get("dataDir").and_then(Value::as_str).unwrap_or_default();
     let label = payload.get("label").and_then(Value::as_str).unwrap_or_default();
 
-    let mut cmd = Command::new(&exe);
+    let mut cmd = Command::new(program);
+    if let Some(args) = payload.get("args").and_then(Value::as_array) {
+        for arg in args.iter().filter_map(Value::as_str) {
+            cmd.arg(arg);
+        }
+    }
 
     if !cwd.is_empty() {
         cmd.current_dir(cwd);
@@ -117,35 +192,10 @@ fn launch_game(proc: State<'_, GameProcess>, payload: Value) -> Value {
     }
     cmd.env("JASMINATSUKI_VERSION", label);
 
-    match payload.get("dx").and_then(Value::as_str).unwrap_or("auto") {
-        "dx11" => {
-            cmd.arg("-dx11");
-        }
-        "dx12" => {
-            cmd.arg("-dx12");
-        }
-        _ => {}
-    }
 
     if payload.get("jaLocale").and_then(Value::as_bool).unwrap_or(false) {
         cmd.env("LANG", "ja_JP.UTF-8");
         cmd.env("LC_ALL", "ja_JP.UTF-8");
-    }
-
-    if let Some(mb) = payload
-        .get("memory")
-        .and_then(|m| m.get("maxMB"))
-        .and_then(Value::as_u64)
-    {
-        cmd.arg(format!("-maxmem={mb}"));
-    }
-
-    if payload
-        .get("disableDlss")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        cmd.arg("-nodlss");
     }
 
     match cmd.spawn() {
@@ -190,6 +240,12 @@ fn ensure_dirs(paths: Vec<String>) -> bool {
     paths.iter().all(|p| std::fs::create_dir_all(p).is_ok())
 }
 
+fn is_safe_relative_path(raw: &str) -> bool {
+    use std::path::Component;
+    let path = std::path::Path::new(raw);
+    !raw.is_empty() && path.components().all(|part| matches!(part, Component::Normal(_)))
+}
+
 #[tauri::command]
 fn stat_files(root: String, files: Vec<Value>) -> Vec<Value> {
     let base = std::path::Path::new(&root);
@@ -197,6 +253,9 @@ fn stat_files(root: String, files: Vec<Value>) -> Vec<Value> {
         .iter()
         .map(|f| {
             let rel = f.get("path").and_then(Value::as_str).unwrap_or_default();
+            if !is_safe_relative_path(rel) {
+                return json!({ "path": rel, "exists": false, "size": 0 });
+            }
             match std::fs::metadata(base.join(rel)) {
                 Ok(m) => json!({ "path": rel, "exists": m.is_file(), "size": m.len() }),
                 Err(_) => json!({ "path": rel, "exists": false, "size": 0 }),
@@ -338,22 +397,21 @@ fn list_files(root: String, limit: usize) -> Vec<Value> {
     out
 }
 
-fn fnv_stream(path: &std::path::Path) -> Option<u64> {
+fn sha256_stream(path: &std::path::Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
     use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut h: u64 = 0xcbf29ce484222325;
-    let mut buf = vec![0u8; 65536];
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 128 * 1024];
     loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
             break;
         }
-        for &b in &buf[..n] {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
+        hasher.update(&buffer[..read]);
     }
-    Some(h)
+    Some(format!("{:x}", hasher.finalize()))
 }
 
 #[tauri::command]
@@ -362,9 +420,12 @@ async fn hash_files(root: String, paths: Vec<String>) -> Vec<String> {
         let base = std::path::PathBuf::from(&root);
         paths
             .iter()
-            .map(|rel| match fnv_stream(&base.join(rel)) {
-                Some(h) => format!("{h:016x}"),
-                None => String::new(),
+            .map(|rel| {
+                if !is_safe_relative_path(rel) {
+                    String::new()
+                } else {
+                    sha256_stream(&base.join(rel)).unwrap_or_default()
+                }
             })
             .collect()
     })
@@ -744,31 +805,85 @@ async fn system_stats() -> Value {
 }
 
 fn collect_stats() -> Value {
-    use sysinfo::{Disks, System};
+    use sysinfo::{Disks, Networks, System};
+    use std::time::Instant;
 
-    let mut sys = System::new();
-    sys.refresh_cpu_usage();
-    std::thread::sleep(std::time::Duration::from_millis(140));
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
+    // System 必须复用实例，CPU 使用率依赖前后两次采样差值。
+    static SYSTEM: std::sync::OnceLock<Mutex<System>> = std::sync::OnceLock::new();
+    let (cpu, mem_used, mem_total) = {
+        let system = SYSTEM.get_or_init(|| Mutex::new(System::new()));
+        match system.lock() {
+            Ok(mut sys) => {
+                sys.refresh_cpu_usage();
+                sys.refresh_memory();
+                (
+                    sys.global_cpu_usage() as f64,
+                    sys.used_memory() / 1024 / 1024,
+                    sys.total_memory() / 1024 / 1024,
+                )
+            }
+            Err(_) => (0.0, 0, 0),
+        }
+    };
 
-    let disks = Disks::new_with_refreshed_list();
-    let disk_json: Vec<Value> = disks
-        .iter()
-        .map(|d| {
-            json!({
-                "name": d.name().to_string_lossy(),
-                "used": (d.total_space().saturating_sub(d.available_space())) / 1024 / 1024 / 1024,
-                "total": d.total_space() / 1024 / 1024 / 1024
-            })
-        })
-        .collect();
+    static DISKS: std::sync::OnceLock<Mutex<Disks>> = std::sync::OnceLock::new();
+    let disk_json: Vec<Value> = {
+        let disks = DISKS.get_or_init(|| Mutex::new(Disks::new_with_refreshed_list()));
+        match disks.lock() {
+            Ok(mut list) => {
+                list.refresh(true);
+                list.iter()
+                    .map(|d| {
+                        json!({
+                            "name": d.name().to_string_lossy(),
+                            "used": (d.total_space().saturating_sub(d.available_space())) / 1024 / 1024 / 1024,
+                            "total": d.total_space() / 1024 / 1024 / 1024
+                        })
+                    })
+                    .collect()
+            }
+            Err(_) => Vec::new(),
+        }
+    };
+
+    // 网络采样返回每秒 KB；每次刷新使用 sysinfo 提供的增量字节数。
+    static NETWORKS: std::sync::OnceLock<Mutex<Networks>> = std::sync::OnceLock::new();
+    static LAST_NETWORK_SAMPLE: std::sync::OnceLock<Mutex<Instant>> = std::sync::OnceLock::new();
+    let (received, transmitted) = {
+        let networks = NETWORKS.get_or_init(|| Mutex::new(Networks::new_with_refreshed_list()));
+        match networks.lock() {
+            Ok(mut list) => {
+                list.refresh(true);
+                list.iter().fold((0u64, 0u64), |(rx, tx), (_, data)| {
+                    (rx.saturating_add(data.received()), tx.saturating_add(data.transmitted()))
+                })
+            }
+            Err(_) => (0, 0),
+        }
+    };
+    let now = Instant::now();
+    let elapsed = {
+        let last = LAST_NETWORK_SAMPLE.get_or_init(|| Mutex::new(now));
+        match last.lock() {
+            Ok(mut previous) => {
+                let seconds = now.duration_since(*previous).as_secs_f64().max(0.25);
+                *previous = now;
+                seconds
+            }
+            Err(_) => 1.5,
+        }
+    };
+    let net = json!({
+        "up": transmitted as f64 / 1024.0 / elapsed,
+        "down": received as f64 / 1024.0 / elapsed
+    });
 
     json!({
-        "cpu": sys.global_cpu_usage() as f64,
-        "memUsedMB": sys.used_memory() / 1024 / 1024,
-        "memTotalMB": sys.total_memory() / 1024 / 1024,
+        "cpu": cpu,
+        "memUsedMB": mem_used,
+        "memTotalMB": mem_total,
         "disks": disk_json,
+        "net": net,
         "gpu": gpu_info()
     })
 }
@@ -1133,6 +1248,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
+            app_root,
+            append_log,
             pick_folder,
             pick_file,
             remove_file,

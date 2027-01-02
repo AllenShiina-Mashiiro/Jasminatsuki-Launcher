@@ -31,7 +31,7 @@ const pres = computed(() => presentationOf(activeGame.value, activeVersion.value
 const cover = computed(() => {
   const p = pres.value
   if (!p.background) return { type: 'gradient', value: p.coverTone || 'violet' }
-  return { type: p.backgroundKind === 'video' ? 'video' : 'image', value: p.background }
+  return { type: p.backgroundKind === 'video' || p.backgroundKind === 'gif' ? p.backgroundKind : 'image', value: p.background }
 })
 
 const heroTitle = computed(() => pres.value.title || activeGame.value?.name || '茉莉花')

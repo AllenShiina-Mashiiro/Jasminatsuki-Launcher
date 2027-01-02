@@ -1,5 +1,5 @@
 import { uuid } from './uuid'
-import { versionDirOf, safeName } from './paths'
+import { safeName } from './paths'
 
 export const DEFAULT_LAUNCH = { dx: 'auto', jaLocale: false, memoryOpt: false, maxMemMB: 8192 }
 
