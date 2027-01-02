@@ -33,7 +33,7 @@ export async function takeSnapshot(game, version, { withHash = true, onProgress,
   if (!version?.path) return null
   const files = await bridge.listFiles(version.path, MAX_FILES)
   if (!files || !files.length) {
-    logger.warn(`快照跳过：目录不存在或为空 ${version.path}`)
+    logger.warn(\`快照跳过：目录不存在或为空 \${version.path}\`)
     return null
   }
 
@@ -41,7 +41,7 @@ export async function takeSnapshot(game, version, { withHash = true, onProgress,
     .filter((file) => safeRelativePath(file.path))
     .map((file) => ({ path: String(file.path), size: Number(file.size) || 0 }))
   if (normalized.length !== files.length) {
-    logger.warn(`快照跳过：发现不安全的相对路径（${files.length - normalized.length} 项）`)
+    logger.warn(\`快照跳过：发现不安全的相对路径（\${files.length - normalized.length} 项）\`)
     return null
   }
   if (isCancelled?.()) return null
@@ -65,7 +65,7 @@ export async function takeSnapshot(game, version, { withHash = true, onProgress,
   version.snapshot = snapshot
   version.sizeBytes = snapshot.bytes
   version.fileCount = snapshot.fileCount
-  logger.ok(`快照 ${version.label}：${snapshot.fileCount} 个文件 / ${(snapshot.bytes / 1e9).toFixed(2)} GB${hasCompleteHashes ? '（SHA-256）' : '（仅文件清单）'}`)
+  logger.ok(\`快照 \${version.label}：\${snapshot.fileCount} 个文件 / \${(snapshot.bytes / 1e9).toFixed(2)} GB\${hasCompleteHashes ? '（SHA-256）' : '（仅文件清单）'}\`)
   return snapshot
 }
 
@@ -141,7 +141,7 @@ export async function verifyVersion(version, { onProgress, isCancelled } = {}) {
   result.ok = !result.cancelled && !result.reason && result.missing.length === 0 && result.changed.length === 0
   result.ms = Date.now() - t0
   logger[result.cancelled ? 'warn' : result.ok ? 'ok' : 'warn'](
-    `校验 ${version.label}：${list.length} 项，缺失 ${result.missing.length}，变更 ${result.changed.length}，无法校验 ${result.unverifiable.length}${result.cancelled ? '（已取消）' : ''}`
+    \`校验 \${version.label}：\${list.length} 项，缺失 \${result.missing.length}，变更 \${result.changed.length}，无法校验 \${result.unverifiable.length}\${result.cancelled ? '（已取消）' : ''}\`
   )
   return result
 }
@@ -151,10 +151,6 @@ export async function hasBackup(game) {
   return !!(files && files.length)
 }
 
-/**
- * 只补缺失/变更的文件。清单路径必须是安全的相对路径，
- * 绝不允许通过 ../ 把备份文件复制到目标目录之外。
- */
 export async function repairMissing(game, version, report, { onProgress, isCancelled } = {}) {
   const from = backupSourceDir(game.id)
   const to = version?.path
@@ -172,12 +168,12 @@ export async function repairMissing(game, version, report, { onProgress, isCance
       cancelled = true
       break
     }
-    const rel = targets[i].replace(/\//g, '\\\\')
-    const ok = await bridge.copyFile(`${from}\\\\${rel}`, `${to}\\\\${rel}`)
+    const rel = targets[i].replace(/\//g, '\\')
+    const ok = await bridge.copyFile(\`\${from}\\\${rel}\`, \`\${to}\\\${rel}\`)
     if (ok) copied++
     else failed++
     onProgress?.({ done: i + 1, total: targets.length, percent: Math.round(((i + 1) / targets.length) * 100) })
   }
-  logger[copied ? 'ok' : 'warn'](`修复 ${game.name}：补回 ${copied} 个文件，失败 ${failed} 个`)
+  logger[copied ? 'ok' : 'warn'](\`修复 \${game.name}：补回 \${copied} 个文件，失败 \${failed} 个\`)
   return { ok: failed === 0 && !cancelled, copied, failed, cancelled }
 }
