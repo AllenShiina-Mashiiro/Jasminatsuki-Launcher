@@ -5,17 +5,19 @@ import { monitor, sparkPath } from '../services/monitor'
 import { t } from '../i18n'
 
 const memPct = computed(() => (monitor.memTotal ? Math.round((monitor.memUsed / monitor.memTotal) * 100) : 0))
+const gpuMemPct = computed(() => (monitor.gpu?.memTotal ? Math.round((monitor.gpu.memUsed / monitor.gpu.memTotal) * 100) : 0))
 const path = computed(() => sparkPath(monitor.history, 100, 26))
 const gb = (mb) => (mb / 1024).toFixed(1)
+const rate = (kb) => kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB/s' : Math.round(kb) + ' KB/s'
 const bars = computed(() => [
   { k: 'cpu', icon: 'cpu', label: t('mon.cpu'), pct: monitor.cpu, text: monitor.cpu + '%' },
-  { k: 'mem', icon: 'ram', label: t('mon.mem'), pct: memPct.value, text: `${gb(monitor.memUsed)} / ${gb(monitor.memTotal)} G` },
+  { k: 'mem', icon: 'ram', label: t('mon.mem'), pct: memPct.value, text: \`\${gb(monitor.memUsed)} / \${gb(monitor.memTotal)} G\` },
   {
     k: 'gpu',
     icon: 'gpu',
     label: t('mon.gpu'),
     pct: monitor.gpu?.util ?? 0,
-    text: monitor.gpu ? (monitor.gpu.temp > 0 ? `${monitor.gpu.util}% · ${monitor.gpu.temp}°C` : `${monitor.gpu.util}%`) : t('mon.na')
+    text: monitor.gpu ? (monitor.gpu.temp > 0 ? \`\${monitor.gpu.util}% · \${monitor.gpu.temp}°C\` : \`\${monitor.gpu.util}%\`) : t('mon.na')
   }
 ])
 </script>
@@ -36,6 +38,15 @@ const bars = computed(() => [
       <span class="sm-v">{{ b.text }}</span>
     </div>
 
+    <div class="sm-row" v-if="monitor.gpu?.memTotal">
+      <Icon name="memory-stick" class="sm-ico gpu" />
+      <span class="sm-k">显存</span>
+      <div class="sm-bar">
+        <i class="gpu" :style="{ width: gpuMemPct + '%' }" />
+      </div>
+      <span class="sm-v">{{ gb(monitor.gpu.memUsed) }} / {{ gb(monitor.gpu.memTotal) }} G</span>
+    </div>
+
     <div class="sm-row" v-for="d in monitor.disks.slice(0, 2)" :key="d.name">
       <Icon name="hdd" class="sm-ico disk" />
       <span class="sm-k">{{ d.name }}</span>
@@ -43,6 +54,13 @@ const bars = computed(() => [
         <i class="disk" :style="{ width: Math.min(100, (d.used / d.total) * 100) + '%' }" />
       </div>
       <span class="sm-v">{{ d.used }} / {{ d.total }} G</span>
+    </div>
+
+    <div class="sm-row">
+      <Icon name="activity" class="sm-ico disk" />
+      <span class="sm-k">网络</span>
+      <div class="sm-bar"><i class="disk" :style="{ width: Math.min(100, (monitor.net.up + monitor.net.down) / 20) + '%' }" /></div>
+      <span class="sm-v">↑ {{ rate(monitor.net.up) }} · ↓ {{ rate(monitor.net.down) }}</span>
     </div>
 
     <svg class="sm-spark" viewBox="0 0 100 26" preserveAspectRatio="none">

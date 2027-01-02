@@ -805,33 +805,88 @@ async fn system_stats() -> Value {
 }
 
 fn collect_stats() -> Value {
-    use sysinfo::{Disks, System};
+    use sysinfo::{Disks, Networks, System};
+    use std::time::Instant;
 
-    let mut sys = System::new();
-    sys.refresh_cpu_usage();
-    std::thread::sleep(std::time::Duration::from_millis(140));
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
+    // System 必须复用实例，CPU 使用率依赖前后两次采样差值。
+    static SYSTEM: std::sync::OnceLock<Mutex<System>> = std::sync::OnceLock::new();
+    let (cpu, mem_used, mem_total) = {
+        let system = SYSTEM.get_or_init(|| Mutex::new(System::new()));
+        match system.lock() {
+            Ok(mut sys) => {
+                sys.refresh_cpu_usage();
+                sys.refresh_memory();
+                (
+                    sys.global_cpu_usage() as f64,
+                    sys.used_memory() / 1024 / 1024,
+                    sys.total_memory() / 1024 / 1024,
+                )
+            }
+            Err(_) => (0.0, 0, 0),
+        }
+    };
 
-    let disks = Disks::new_with_refreshed_list();
-    let disk_json: Vec<Value> = disks
-        .iter()
-        .map(|d| {
-            json!({
-                "name": d.name().to_string_lossy(),
-                "used": (d.total_space().saturating_sub(d.available_space())) / 1024 / 1024 / 1024,
-                "total": d.total_space() / 1024 / 1024 / 1024
-            })
-        })
-        .collect();
+    static DISKS: std::sync::OnceLock<Mutex<Disks>> = std::sync::OnceLock::new();
+    let disk_json: Vec<Value> = {
+        let disks = DISKS.get_or_init(|| Mutex::new(Disks::new_with_refreshed_list()));
+        match disks.lock() {
+            Ok(mut list) => {
+                list.refresh(true);
+                list.iter()
+                    .map(|d| {
+                        json!({
+                            "name": d.name().to_string_lossy(),
+                            "used": (d.total_space().saturating_sub(d.available_space())) / 1024 / 1024 / 1024,
+                            "total": d.total_space() / 1024 / 1024 / 1024
+                        })
+                    })
+                    .collect()
+            }
+            Err(_) => Vec::new(),
+        }
+    };
+
+    // 网络采样返回每秒 KB；每次刷新使用 sysinfo 提供的增量字节数。
+    static NETWORKS: std::sync::OnceLock<Mutex<Networks>> = std::sync::OnceLock::new();
+    static LAST_NETWORK_SAMPLE: std::sync::OnceLock<Mutex<Instant>> = std::sync::OnceLock::new();
+    let (received, transmitted) = {
+        let networks = NETWORKS.get_or_init(|| Mutex::new(Networks::new_with_refreshed_list()));
+        match networks.lock() {
+            Ok(mut list) => {
+                list.refresh(true);
+                list.iter().fold((0u64, 0u64), |(rx, tx), (_, data)| {
+                    (rx.saturating_add(data.received()), tx.saturating_add(data.transmitted()))
+                })
+            }
+            Err(_) => (0, 0),
+        }
+    };
+    let now = Instant::now();
+    let elapsed = {
+        let last = LAST_NETWORK_SAMPLE.get_or_init(|| Mutex::new(now));
+        match last.lock() {
+            Ok(mut previous) => {
+                let seconds = now.duration_since(*previous).as_secs_f64().max(0.25);
+                *previous = now;
+                seconds
+            }
+            Err(_) => 1.5,
+        }
+    };
+    let net = json!({
+        "up": transmitted as f64 / 1024.0 / elapsed,
+        "down": received as f64 / 1024.0 / elapsed
+    });
 
     json!({
-        "cpu": sys.global_cpu_usage() as f64,
-        "memUsedMB": sys.used_memory() / 1024 / 1024,
-        "memTotalMB": sys.total_memory() / 1024 / 1024,
+        "cpu": cpu,
+        "memUsedMB": mem_used,
+        "memTotalMB": mem_total,
         "disks": disk_json,
+        "net": net,
         "gpu": gpu_info()
     })
+}
 }
 
 /* ============================ 管理员 ============================ */

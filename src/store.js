@@ -10,7 +10,7 @@ import { syncGameAssets } from './services/assets'
 import { planDirs } from './services/isolation'
 import { setLocale, t } from './i18n'
 import { buildLocaleCommand } from './services/locale'
-import { startMonitor } from './services/monitor'
+import { startMonitor, stopMonitor } from './services/monitor'
 
 const clone = (o) => JSON.parse(JSON.stringify(o))
 const today = () => new Date().toISOString().slice(5, 10)
@@ -434,7 +434,7 @@ export const actions = {
       await bridge.setAutostart(value)
       logger.info(`开机自启 -> ${value ? '开' : '关'}`)
     }
-    if (key === 'monitor' && value) startMonitor()
+    if (key === 'monitor') value ? startMonitor() : stopMonitor()
     if (key === 'language') {
       setLocale(value)
       logger.info('界面语言 -> ' + value)

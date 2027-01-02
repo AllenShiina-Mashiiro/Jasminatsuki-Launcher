@@ -2,8 +2,8 @@ import { reactive } from 'vue'
 import { bridge } from './bridge'
 
 /**
- * 系统监视：CPU / 内存 / 显卡 / 磁盘
- * 浏览器里拿不到真实数据，用平滑的伪随机值占位并标记 mock。
+ * 系统监视：真实系统数据优先；仅在浏览器预览或原生采样不可用时显示演示数据。
+ * 使用单次调度，避免上一次采样尚未结束时又启动下一次请求。
  */
 export const monitor = reactive({
   on: false,
@@ -11,13 +11,14 @@ export const monitor = reactive({
   cpu: 0,
   memUsed: 0,
   memTotal: 0,
-  gpu: null, // { name, util, temp, memUsed, memTotal }
-  disks: [], // [{ name, used, total }]
-  net: { up: 0, down: 0 },
-  history: [] // 最近 60 个 cpu 采样，画曲线
+  gpu: null,
+  disks: [],
+  net: { up: 0, down: 0 }, // KB/s
+  history: []
 })
 
 let timer = null
+let intervalMs = 1500
 let seed = 0.5
 
 function tickMock() {
@@ -40,40 +41,44 @@ function tickMock() {
 }
 
 async function tickReal() {
-  const s = await bridge.systemStats()
-  if (!s) {
+  const stats = await bridge.systemStats()
+  if (!stats) {
     monitor.mock = true
     tickMock()
     return
   }
   monitor.mock = false
-  monitor.cpu = Math.round(s.cpu ?? 0)
-  monitor.memUsed = Math.round(s.memUsedMB ?? 0)
-  monitor.memTotal = Math.round(s.memTotalMB ?? 0)
-  monitor.gpu = s.gpu ?? null
-  monitor.disks = s.disks ?? []
-  monitor.net = s.net ?? { up: 0, down: 0 }
+  monitor.cpu = Math.round(stats.cpu ?? 0)
+  monitor.memUsed = Math.round(stats.memUsedMB ?? 0)
+  monitor.memTotal = Math.round(stats.memTotalMB ?? 0)
+  monitor.gpu = stats.gpu ?? null
+  monitor.disks = stats.disks ?? []
+  monitor.net = stats.net ?? { up: 0, down: 0 }
 }
 
-export async function startMonitor(intervalMs = 1500) {
-  if (monitor.on) return
-  monitor.on = true
-  const run = async () => {
-    try {
-      await tickReal()
-    } catch {
-      tickMock()
-    }
-    monitor.history.push(monitor.cpu)
-    if (monitor.history.length > 60) monitor.history.shift()
+async function poll() {
+  if (!monitor.on) return
+  try {
+    await tickReal()
+  } catch {
+    monitor.mock = true
+    tickMock()
   }
-  await run()
-  timer = setInterval(run, intervalMs)
+  monitor.history.push(monitor.cpu)
+  if (monitor.history.length > 60) monitor.history.shift()
+  if (monitor.on) timer = setTimeout(poll, intervalMs)
+}
+
+export async function startMonitor(nextIntervalMs = 1500) {
+  if (monitor.on) return
+  intervalMs = Math.max(750, Number(nextIntervalMs) || 1500)
+  monitor.on = true
+  await poll()
 }
 
 export function stopMonitor() {
   monitor.on = false
-  if (timer) clearInterval(timer)
+  if (timer) clearTimeout(timer)
   timer = null
 }
 
@@ -82,5 +87,5 @@ export function sparkPath(values, w = 100, h = 30) {
   if (!values.length) return ''
   const step = w / Math.max(1, values.length - 1)
   const pts = values.map((v, i) => [i * step, h - (Math.min(100, Math.max(0, v)) / 100) * h])
-  return pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
+  return pts.map((p, i) => \`\${i ? 'L' : 'M'}\${p[0].toFixed(1)} \${p[1].toFixed(1)}\`).join(' ')
 }
