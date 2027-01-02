@@ -645,8 +645,8 @@ export const actions = {
     g.versions = g.versions.filter((x) => x.id !== id)
     if (g.activeVersionId === id) g.activeVersionId = g.versions[g.versions.length - 1].id
     if (purge && v?.path) {
-      const managedRoot = `${DIRS.games}\\\\${g.id}\\\\`
-      const normalizedPath = String(v.path).replace(/\\\\/g, '/').toLowerCase()
+      const managedRoot = `${DIRS.games}\\${g.id}\\`
+      const normalizedPath = String(v.path).replace(/\\/g, '/').toLowerCase()
       const normalizedRoot = managedRoot.replace(/\\\\/g, '/').toLowerCase()
       // 版本只有在启动器 games/<gameId>/ 下托管时才允许物理删除；
       // 外部原始安装目录只移除版本记录，避免误删用户原文件。

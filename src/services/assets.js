@@ -59,9 +59,18 @@ export async function persistGameMeta(game) {
 export async function syncGameAssets(game) {
   if (!game) return
   const p = game.presentation || {}
-  if (p.cover?.startsWith('data:')) await persistImage(game, 'cover', p.cover)
-  if (p.background?.startsWith('data:')) await persistImage(game, 'background', p.background)
-  if (game.icon?.startsWith('data:')) await persistImage(game, 'icon', game.icon)
+  if (p.cover?.startsWith('data:')) {
+    const saved = await persistImage(game, 'cover', p.cover)
+    if (saved) p.cover = saved
+  }
+  if (p.background?.startsWith('data:')) {
+    const saved = await persistImage(game, 'background', p.background)
+    if (saved) p.background = saved
+  }
+  if (game.icon?.startsWith('data:')) {
+    const saved = await persistImage(game, 'icon', game.icon)
+    if (saved) game.icon = saved
+  }
   await persistGameMeta(game)
   await cleanupAssets(game)
 }
@@ -71,7 +80,7 @@ export async function importMedia(game, kind, srcPath) {
   const ext = (srcPath.split('.').pop() || 'mp4').toLowerCase()
   const base = srcPath.split(/[\\/]/).pop() || `media.${ext}`
   const hash = fnv(base + Date.now())
-  const dest = `${gameAssetsDir(game.name)}\\${kind}-${hash}.${ext}`
+  const dest = `${gameAssetsDir(game.id)}\\${kind}-${hash}.${ext}`
   const ok = await bridge.copyFile(srcPath, dest)
   if (ok) logger.info(`媒体已复制 ${dest}`)
   return ok ? dest : null
@@ -79,7 +88,7 @@ export async function importMedia(game, kind, srcPath) {
 
 /** 清掉 assets 里不再被引用的 cover/background/icon 文件 */
 export async function cleanupAssets(game) {
-  const dir = gameAssetsDir(game.name)
+  const dir = gameAssetsDir(game.id)
   const files = await bridge.listFiles(dir, 500)
   if (!files || !files.length) return
 

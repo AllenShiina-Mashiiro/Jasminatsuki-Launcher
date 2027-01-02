@@ -13,7 +13,7 @@ export function versionRoot(gameId, versionId) {
 export function dirsOf(gameId, versionId) {
   const root = versionRoot(gameId, versionId)
   const out = { root }
-  for (const name of SUBDIRS) out[name] = `${root}\\\\${name}`
+  for (const name of SUBDIRS) out[name] = root + '\\' + name
   return out
 }
 
