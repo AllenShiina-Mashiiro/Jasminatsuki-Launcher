@@ -593,8 +593,9 @@ export const actions = {
         ui.updating = { stage: `导入 ${label}`, percent: p }
       })
       ui.updating = null
-      v.path = target
-      logger[ok ? 'ok' : 'warn'](`版本 ${label} 迁移 -> ${target}${ok ? '' : '（失败，保持原路径）'}`)
+      // 迁移失败时继续引用源目录，绝不把版本指向一个未成功导入的空目标。
+      v.path = ok ? target : srcPath
+      logger[ok ? 'ok' : 'warn'](`版本 ${label} 迁移 -> ${v.path}${ok ? '' : '（失败，继续使用源目录）'}`)
     } else {
       v.path = versionDirOf(g.id, v.id, label)
       await bridge.ensureDirs([v.path])
@@ -643,7 +644,15 @@ export const actions = {
     const v = g.versions.find((x) => x.id === id)
     g.versions = g.versions.filter((x) => x.id !== id)
     if (g.activeVersionId === id) g.activeVersionId = g.versions[g.versions.length - 1].id
-    if (purge && v?.path) await bridge.removeDir(v.path)
+    if (purge && v?.path) {
+      const managedRoot = `${DIRS.games}\\\\${g.id}\\\\`
+      const normalizedPath = String(v.path).replace(/\\\\/g, '/').toLowerCase()
+      const normalizedRoot = managedRoot.replace(/\\\\/g, '/').toLowerCase()
+      // 版本只有在启动器 games/<gameId>/ 下托管时才允许物理删除；
+      // 外部原始安装目录只移除版本记录，避免误删用户原文件。
+      if (normalizedPath.startsWith(normalizedRoot)) await bridge.removeDir(v.path)
+      else logger.warn(`版本 ${v.label} 位于外部目录，跳过物理删除：${v.path}`)
+    }
     logger.info(`移除版本 ${v?.label}`)
     actions.toast('版本已移除')
   },
@@ -682,7 +691,7 @@ export const actions = {
       report: null
     }
 
-    const snap = await takeSnapshot(g, v, { withHash: false })
+    const snap = await takeSnapshot(g, v, { withHash: true, onProgress: (x) => { ui.task = { ...ui.task, percent: x.percent, done: x.done, total: x.total } }, isCancelled: actions.isCancelled })
 
     ui.task = {
       ...ui.task,
@@ -715,7 +724,7 @@ export const actions = {
     }
 
     if (!v.snapshot) {
-      const snap = await takeSnapshot(activeGame.value, v, { withHash: false })
+      const snap = await takeSnapshot(activeGame.value, v, { withHash: true })
       if (!snap) {
         ui.task = { ...ui.task, finished: true, percent: 100, stage: t('task.unreadable') }
         actions.toast('目录不存在或为空，无法校验')
