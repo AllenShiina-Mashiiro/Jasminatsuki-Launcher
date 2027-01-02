@@ -63,7 +63,10 @@ function pickImage(target, maxW) {
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height)
         const url = cv.toDataURL('image/jpeg', 0.8)
         if (target === 'cover') coverImg.value = url
-        else bgImg.value = url
+        else {
+          bgImg.value = url
+          bgVideo.value = ''
+        }
       }
       img.src = String(r.result)
     }
@@ -86,6 +89,7 @@ function resetPresentation() {
   desc.value = ''
   coverImg.value = ''
   bgImg.value = ''
+  bgVideo.value = ''
   actions.toast('已清空，将继承游戏默认')
 }
 
@@ -177,7 +181,8 @@ function save() {
             <div class="duolabel">背景</div>
             <div class="duobox" :style="bgImg ? { backgroundImage: `url(${bgImg})` } : {}"><span v-if="!bgImg">{{ bgVideo ? "已选视频" : "未选择" }}</span></div>
             <div class="duoact">
-              <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>`n              <button class="btn ghost sm" @click="pickVideo">选择视频</button>
+              <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>
+              <button class="btn ghost sm" @click="pickVideo">选择视频 / GIF</button>
               <button v-if="bgImg" class="btn ghost sm" @click="bgImg = ''">清除</button>
             </div>
           </div>

@@ -84,6 +84,18 @@ export async function syncGameAssets(game) {
     const saved = await persistImage(game, 'icon', game.icon)
     if (saved) game.icon = saved
   }
+  // 版本可以覆盖游戏级展示资源；同一内容使用同一哈希文件，避免重复写入。
+  for (const version of game.versions || []) {
+    const presentation = version.presentation || {}
+    if (presentation.cover?.startsWith('data:')) {
+      const saved = await persistImage(game, 'cover', presentation.cover)
+      if (saved) presentation.cover = saved
+    }
+    if (presentation.background?.startsWith('data:')) {
+      const saved = await persistImage(game, 'background', presentation.background)
+      if (saved) presentation.background = saved
+    }
+  }
   await persistGameMeta(game)
   await cleanupAssets(game)
 }
@@ -105,18 +117,18 @@ export async function cleanupAssets(game) {
   const files = await bridge.listFiles(dir, 500)
   if (!files || !files.length) return
 
-  const p = game.presentation || {}
+  const presentations = [game.presentation || {}, ...(game.versions || []).map((version) => version.presentation || {})]
   const keep = new Set()
-  for (const v of [p.cover, p.background, game.icon]) {
-    if (v && !v.startsWith('data:')) keep.add(v.split(/[\\/]/).pop())
-  }
-  // dataURL 的图按哈希命名规则也能算出来，这里统一按「当前哈希」保留
-  for (const [kind, val] of [['cover', p.cover], ['background', p.background], ['icon', game.icon]]) {
-    if (val?.startsWith('data:')) {
-      const ext = extOfDataUrl(val)
-      keep.add(`${kind}-${fnv(val)}.${ext}`)
+  for (const presentation of presentations) {
+    for (const value of [presentation.cover, presentation.background]) {
+      if (value && !value.startsWith('data:')) keep.add(value.split(/[\\/]/).pop())
+    }
+    for (const [kind, value] of [['cover', presentation.cover], ['background', presentation.background]]) {
+      if (value?.startsWith('data:')) keep.add(`${kind}-${fnv(value)}.${extOfDataUrl(value)}`)
     }
   }
+  if (game.icon && !game.icon.startsWith('data:')) keep.add(game.icon.split(/[\\/]/).pop())
+  if (game.icon?.startsWith('data:')) keep.add(`icon-${fnv(game.icon)}.${extOfDataUrl(game.icon)}`)
 
   let removed = 0
   for (const f of files) {

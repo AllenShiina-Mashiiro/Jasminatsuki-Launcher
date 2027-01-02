@@ -4,7 +4,8 @@ import Icon from './Icon.vue'
 import { DIRS } from '../services/paths'
 import { bridge } from '../services/bridge'
 import { detectExe } from '../services/games'
-import { actions } from '../store'
+import { actions, activeGame } from '../store'
+import { importMedia } from '../services/assets'
 
 const step = ref(1)
 const scanned = ref([])
@@ -27,6 +28,7 @@ const desc = ref('')
 const tone = ref('violet')
 const coverImg = ref('')
 const bgImg = ref('')
+const bgVideoSrc = ref('')
 const iconUrl = ref('')
 const tones = ['violet', 'teal', 'rose', 'deep']
 
@@ -48,13 +50,24 @@ function pickImage(target, maxW) {
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height)
         const url = cv.toDataURL('image/jpeg', 0.8)
         if (target === 'cover') coverImg.value = url
-        else bgImg.value = url
+        else {
+          bgImg.value = url
+          bgVideoSrc.value = ''
+        }
       }
       img.src = String(r.result)
     }
     r.readAsDataURL(f)
   }
   input.click()
+}
+
+async function pickVideo() {
+  const src = await bridge.pickFile('选择背景视频 / GIF', ['mp4', 'webm', 'gif', 'mov'])
+  if (!src) return actions.toast('当前环境无法打开文件选择器')
+  bgVideoSrc.value = src
+  bgImg.value = ''
+  actions.toast('已选择动态背景')
 }
 
 async function grabIcon() {
@@ -150,7 +163,7 @@ async function submit() {
   if (!exec.value.trim()) return actions.toast('请指定启动程序 exe')
   busy.value = true
   try {
-    await actions.addGame({
+    const gameId = await actions.addGame({
       name: name.value.trim() || '未命名',
       path: dir.value,
       exec: exec.value.trim(),
@@ -159,6 +172,17 @@ async function submit() {
       existingVersions: updataVersions.value,
       activeLabel: pickedLabel.value
     })
+    let background = bgImg.value
+    let backgroundKind = 'image'
+    if (bgVideoSrc.value && activeGame.value?.id === gameId) {
+      const savedVideo = await importMedia(activeGame.value, 'background', bgVideoSrc.value)
+      if (savedVideo) {
+        background = savedVideo
+        backgroundKind = 'video'
+      } else {
+        actions.toast('动态背景复制失败，已保留图片背景')
+      }
+    }
     actions.updateGame({
       icon: iconUrl.value,
       presentation: {
@@ -166,7 +190,8 @@ async function submit() {
         subtitle: subtitle.value,
         description: desc.value,
         cover: coverImg.value,
-        background: bgImg.value,
+        background,
+        backgroundKind,
         coverTone: tone.value
       }
     })
@@ -288,11 +313,12 @@ async function submit() {
                 <div class="duoitem">
                   <div class="duolabel">背景</div>
                   <div class="duobox wide" :style="bgImg ? { backgroundImage: `url(${bgImg})` } : {}">
-                    <span v-if="!bgImg">未选择</span>
+                    <span v-if="!bgImg">{{ bgVideoSrc ? '已选择动态背景' : '未选择' }}</span>
                   </div>
                   <div class="duoact">
-                    <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传</button>
-                    <button v-if="bgImg" class="btn ghost sm" @click="bgImg = ''">清除</button>
+                    <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>
+                    <button class="btn ghost sm" @click="pickVideo">选择视频 / GIF</button>
+                    <button v-if="bgImg || bgVideoSrc" class="btn ghost sm" @click="bgImg = ''; bgVideoSrc = ''">清除</button>
                   </div>
                 </div>
               </div>
