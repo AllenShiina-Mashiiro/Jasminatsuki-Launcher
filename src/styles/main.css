@@ -32,7 +32,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; overflow: hidden; }
+html, body, #app { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 
 body {
   background: #040308;
@@ -40,8 +40,6 @@ body {
   font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  display: grid;
-  place-items: center;
   user-select: none;
 }
 
@@ -58,14 +56,15 @@ svg { display: block; }
 
 .win {
   position: relative;
-  width: 1600px;
-  height: 900px;
-  border-radius: var(--r-lg);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
   overflow: hidden;
   background: var(--bg);
   display: grid;
-  grid-template-rows: 62px 1fr;
-  box-shadow: 0 40px 120px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.06);
+  grid-template-rows: clamp(54px, 6.9vh, 62px) minmax(0, 1fr);
   isolation: isolate;
 }
 
@@ -148,9 +147,28 @@ svg { display: block; }
 
 /* ============================ 主舞台 ============================ */
 
-.stage { position: relative; z-index: 2; display: grid; grid-template-columns: 424px 1fr; padding: 0 24px; min-height: 0; }
+.stage {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: clamp(300px, 26.5vw, 424px) minmax(0, 1fr);
+  column-gap: clamp(12px, 1.5vw, 24px);
+  padding: 0 clamp(14px, 1.5vw, 24px);
+  min-width: 0;
+  min-height: 0;
+}
 
-.side { display: flex; flex-direction: column; gap: 12px; padding-bottom: 22px; min-height: 0; }
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 22px;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
 
 .card {
   position: relative;
@@ -276,12 +294,12 @@ svg { display: block; }
 
 /* ============================ 右侧 ============================ */
 
-.stage-right { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 22px; }
+.stage-right { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: clamp(14px, 2.4vh, 22px); }
 
-.hero { position: absolute; right: 26px; bottom: 232px; text-align: right; }
+.hero { position: absolute; right: clamp(12px, 1.6vw, 26px); bottom: clamp(176px, 25.8vh, 232px); max-width: 100%; text-align: right; }
 .hero-title {
   font-family: "STZhongsong", "Source Han Serif SC", "Noto Serif SC", serif;
-  font-size: 78px; line-height: 1; letter-spacing: .07em;
+  font-size: clamp(42px, 4.9vw, 78px); line-height: 1; letter-spacing: .07em;
   background: linear-gradient(178deg, #fffdf6 6%, #efe2ff 44%, #a98fe4 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 30px rgba(178,142,255,.45)) drop-shadow(0 8px 20px rgba(0,0,0,.55));
@@ -336,7 +354,7 @@ svg { display: block; }
 .menu-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
 
 .play {
-  position: relative; width: 342px; height: 54px; border-radius: 10px; display: grid; place-items: center;
+  position: relative; width: min(342px, calc(100% - 58px)); min-width: 0; height: 54px; border-radius: 10px; display: grid; place-items: center;
   font-size: 17px; font-weight: 600; letter-spacing: .16em; color: #04262b;
   background: linear-gradient(93deg, var(--accent-a) 0%, var(--accent-b) 44%, var(--accent-c) 100%);
   box-shadow: 0 10px 34px rgba(38,190,196,.34), inset 0 1px 0 rgba(255,255,255,.55);
@@ -386,13 +404,20 @@ svg { display: block; }
 
 .mask {
   position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  padding: 16px;
   background: rgba(4,3,9,.55); backdrop-filter: blur(3px);
   animation: fade .16s ease-out;
 }
 @keyframes fade { from { opacity: 0; } }
 
 .sheet {
-  display: flex; overflow: hidden; border-radius: 12px;
+  display: flex;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
   border: 1px solid rgba(255,255,255,.1);
   background: linear-gradient(180deg, rgba(30,27,44,.97), rgba(17,15,27,.99));
   box-shadow: 0 40px 100px rgba(0,0,0,.7);
@@ -409,7 +434,7 @@ svg { display: block; }
 
 .sheet-main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 0; }
-.sheet-body { flex: 1; padding: 18px 22px 24px; overflow-y: auto; }
+.sheet-body { flex: 1; min-width: 0; min-height: 0; padding: 18px 22px 24px; overflow-y: auto; }
 .sheet-x { position: absolute; right: 14px; top: 14px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(235,230,250,.55); }
 .sheet-x:hover { background: rgba(255,255,255,.09); color: #fff; }
 .sheet-x .ico { width: 14px; height: 14px; }
@@ -488,7 +513,7 @@ svg { display: block; }
   position: absolute; inset: 0; z-index: 50; display: grid; place-items: center;
   background: rgba(5,4,10,.62); backdrop-filter: blur(10px);
 }
-.wcard { width: 620px; padding: 40px 44px 34px; border-radius: 16px; text-align: center; }
+.wcard { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: clamp(22px, 3vw, 40px) clamp(18px, 3vw, 44px) 30px; border-radius: 16px; text-align: center; }
 .wcard h1 { font-family: "STZhongsong", "Source Han Serif SC", serif; font-size: 40px; letter-spacing: .18em; font-weight: 500; }
 .wcard .sub { margin-top: 12px; font-size: 12px; letter-spacing: .3em; color: var(--dim-2); text-transform: uppercase; }
 .wcard .desc { margin-top: 22px; font-size: 12.5px; line-height: 2; color: rgba(226,220,246,.62); }
@@ -657,7 +682,7 @@ svg { display: block; }
 .up-meta .ico { width: 11px; height: 11px; }
 
 /* ============================ 确认弹窗 ============================ */
-.confirm { position: relative; width: 470px; padding: 28px 26px 22px; border-radius: 14px;
+.confirm { position: relative; width: min(470px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 28px 26px 22px; border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, .12);
   background: linear-gradient(180deg, rgba(32, 29, 46, .98), rgba(18, 16, 28, .99));
   box-shadow: 0 40px 100px rgba(0, 0, 0, .7); animation: rise .18s ease-out; }
