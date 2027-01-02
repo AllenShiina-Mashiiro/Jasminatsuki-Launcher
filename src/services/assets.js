@@ -2,6 +2,19 @@ import { bridge } from './bridge'
 import { logger } from './logger'
 import { gameAssetsDir, gameMetaFile, gameVersionsFile, gameHistoryFile } from './paths'
 
+function extOfDataUrl(dataUrl) {
+  const mime = String(dataUrl || '').match(/^data:([^;,]+)/i)?.[1]?.toLowerCase()
+  const extensions = {
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+    'image/svg+xml': 'svg'
+  }
+  return extensions[mime] || 'jpg'
+}
+
 function fnv(str) {
   let h = 2166136261
   for (let i = 0; i < str.length; i++) {
@@ -17,7 +30,7 @@ function fnv(str) {
  */
 export async function persistImage(game, kind, dataUrl) {
   if (!dataUrl || !dataUrl.startsWith('data:')) return null
-  const ext = dataUrl.includes('image/png') ? 'png' : 'jpg'
+  const ext = extOfDataUrl(dataUrl)
   const path = `${gameAssetsDir(game.id)}\\${kind}-${fnv(dataUrl)}.${ext}`
   const ok = await bridge.writeDataUrl(path, dataUrl, true)
   if (ok) logger.info(`资源已落盘 ${path}`)
@@ -100,7 +113,7 @@ export async function cleanupAssets(game) {
   // dataURL 的图按哈希命名规则也能算出来，这里统一按「当前哈希」保留
   for (const [kind, val] of [['cover', p.cover], ['background', p.background], ['icon', game.icon]]) {
     if (val?.startsWith('data:')) {
-      const ext = val.includes('image/png') ? 'png' : 'jpg'
+      const ext = extOfDataUrl(val)
       keep.add(`${kind}-${fnv(val)}.${ext}`)
     }
   }

@@ -51,7 +51,7 @@ const bars = computed(() => [
       <Icon name="hdd" class="sm-ico disk" />
       <span class="sm-k">{{ d.name }}</span>
       <div class="sm-bar">
-        <i class="disk" :style="{ width: Math.min(100, (d.used / d.total) * 100) + '%' }" />
+        <i class="disk" :style="{ width: (d.total ? Math.min(100, (d.used / d.total) * 100) : 0) + '%' }" />
       </div>
       <span class="sm-v">{{ d.used }} / {{ d.total }} G</span>
     </div>

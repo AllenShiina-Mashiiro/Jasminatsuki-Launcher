@@ -710,11 +710,11 @@ export const actions = {
       ...ui.task,
       finished: true,
       percent: 100,
-      stage: snap ? `已记录 ${snap.fileCount} 个文件` : '目录为空或不存在',
+      stage: actions.isCancelled() ? '已取消' : snap ? `已记录 ${snap.fileCount} 个文件` : '目录为空或不存在',
       done: snap?.fileCount || 0,
       total: snap?.fileCount || 0
     }
-    actions.toast(snap ? `快照完成：${snap.fileCount} 个文件` : '无法生成快照')
+    actions.toast(actions.isCancelled() ? '快照已取消' : snap ? `快照完成：${snap.fileCount} 个文件` : '无法生成快照')
     return snap
   },
 
@@ -774,8 +774,11 @@ export const actions = {
     const report = ui.task?.report
     if (!report) return actions.toast('请先校验')
     if (report.ok) return actions.toast('文件完整，无需修复')
-    if (!(report.missing?.length || report.changed?.length) && report.unverifiable?.length) {
-      return actions.toast('当前快照缺少 SHA-256，无法执行修复；请先重新生成完整快照')
+    if (!(report.missing?.length || report.changed?.length)) {
+      if (report.reason === 'legacy-no-sha256' || report.unverifiable?.length) {
+        return actions.toast('当前快照缺少 SHA-256，无法执行修复；请先重新生成完整快照')
+      }
+      if (report.reason) return actions.toast('当前报告没有可修复文件，请重新校验并检查日志')
     }
 
     const ready = await hasBackup(g)
@@ -810,7 +813,7 @@ export const actions = {
       stage: actions.isCancelled() ? '已取消' : `补回 ${res.copied} 个文件`,
       report
     }
-    actions.toast(res.failed ? `修复完成，${res.failed} 个失败` : '修复完成')
+    actions.toast(res.cancelled ? '修复已取消' : res.failed ? `修复完成，${res.failed} 个失败` : '修复完成')
   },
   /* ---------- 启动 ---------- */
 
