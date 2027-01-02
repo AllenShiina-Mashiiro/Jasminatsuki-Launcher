@@ -29,6 +29,7 @@ const tone = ref('violet')
 const coverImg = ref('')
 const bgImg = ref('')
 const bgVideoSrc = ref('')
+const bgMediaKind = ref('video')
 const iconUrl = ref('')
 const tones = ['violet', 'teal', 'rose', 'deep']
 
@@ -53,6 +54,7 @@ function pickImage(target, maxW) {
         else {
           bgImg.value = url
           bgVideoSrc.value = ''
+          bgMediaKind.value = 'image'
         }
       }
       img.src = String(r.result)
@@ -66,6 +68,7 @@ async function pickVideo() {
   const src = await bridge.pickFile('选择背景视频 / GIF', ['mp4', 'webm', 'gif', 'mov'])
   if (!src) return actions.toast('当前环境无法打开文件选择器')
   bgVideoSrc.value = src
+  bgMediaKind.value = String(src).toLowerCase().endsWith('.gif') ? 'gif' : 'video'
   bgImg.value = ''
   actions.toast('已选择动态背景')
 }
@@ -178,7 +181,7 @@ async function submit() {
       const savedVideo = await importMedia(activeGame.value, 'background', bgVideoSrc.value)
       if (savedVideo) {
         background = savedVideo
-        backgroundKind = 'video'
+        backgroundKind = bgMediaKind.value
       } else {
         actions.toast('动态背景复制失败，已保留图片背景')
       }

@@ -27,6 +27,7 @@ const gradients = {
 }
 
 const isVideo = computed(() => props.cover?.type === 'video')
+const isGif = computed(() => props.cover?.type === 'gif')
 const videoSrc = computed(() => bridge.assetUrl(props.cover?.value || ''))
 
 const bgStyle = computed(() => {
@@ -76,6 +77,13 @@ const mediaTransform = computed(
       loop
       muted
       playsinline
+    />
+    <img
+      v-else-if="isGif"
+      class="bg-media"
+      :style="{ transform: mediaTransform }"
+      :src="videoSrc"
+      alt=""
     />
     <div v-else class="bg-media" :style="[bgStyle, { transform: mediaTransform }]" />
 

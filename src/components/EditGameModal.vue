@@ -27,7 +27,8 @@ const desc = ref(source.value?.description || '')
 const tone = ref(source.value?.coverTone || 'violet')
 const coverImg = ref(source.value?.cover || '')
 const bgImg = ref(source.value?.background && source.value?.backgroundKind !== 'video' ? source.value.background : '')
-const bgVideo = ref(source.value?.backgroundKind === 'video' ? source.value.background : '')
+const bgVideo = ref(['video', 'gif'].includes(source.value?.backgroundKind) ? source.value.background : '')
+const bgMediaKind = ref(source.value?.backgroundKind === 'gif' ? 'gif' : 'video')
 
 function reload() {
   const s = source.value || EMPTY_PRESENTATION
@@ -36,8 +37,9 @@ function reload() {
   desc.value = s.description || ''
   tone.value = s.coverTone || 'violet'
   coverImg.value = s.cover || ''
-  bgVideo.value = s.backgroundKind === 'video' ? s.background || '' : ''
-  bgImg.value = s.backgroundKind === 'video' ? '' : s.background || ''
+  bgVideo.value = ['video', 'gif'].includes(s.backgroundKind) ? s.background || '' : ''
+  bgMediaKind.value = s.backgroundKind === 'gif' ? 'gif' : 'video'
+  bgImg.value = ['video', 'gif'].includes(s.backgroundKind) ? '' : s.background || ''
 }
 
 function setScope(s) {
@@ -66,6 +68,7 @@ function pickImage(target, maxW) {
         else {
           bgImg.value = url
           bgVideo.value = ''
+          bgMediaKind.value = 'image'
         }
       }
       img.src = String(r.result)
@@ -90,6 +93,7 @@ function resetPresentation() {
   coverImg.value = ''
   bgImg.value = ''
   bgVideo.value = ''
+  bgMediaKind.value = 'image'
   actions.toast('已清空，将继承游戏默认')
 }
 
@@ -99,6 +103,7 @@ async function pickVideo() {
   const dest = await importMedia(g.value, 'background', src)
   if (!dest) return actions.toast('复制视频失败')
   bgVideo.value = dest
+  bgMediaKind.value = String(src).toLowerCase().endsWith('.gif') ? 'gif' : 'video'
   bgImg.value = ''
   actions.toast('已选择动态背景')
 }
@@ -110,7 +115,7 @@ function save() {
     description: desc.value,
     cover: coverImg.value,
     background: bgVideo.value || bgImg.value,
-    backgroundKind: bgVideo.value ? 'video' : 'image',
+    backgroundKind: bgVideo.value ? bgMediaKind.value : 'image',
     coverTone: tone.value
   }
   if (scope.value === 'version') {
@@ -179,11 +184,11 @@ function save() {
           </div>
           <div class="duoitem">
             <div class="duolabel">背景</div>
-            <div class="duobox" :style="bgImg ? { backgroundImage: `url(${bgImg})` } : {}"><span v-if="!bgImg">{{ bgVideo ? "已选视频" : "未选择" }}</span></div>
+            <div class="duobox" :style="bgImg ? { backgroundImage: `url(${bgImg})` } : {}"><span v-if="!bgImg">{{ bgVideo ? "已选动态背景" : "未选择" }}</span></div>
             <div class="duoact">
               <button class="btn ghost sm" @click="pickImage('bg', 1280)">上传图片</button>
               <button class="btn ghost sm" @click="pickVideo">选择视频 / GIF</button>
-              <button v-if="bgImg" class="btn ghost sm" @click="bgImg = ''">清除</button>
+              <button v-if="bgImg || bgVideo" class="btn ghost sm" @click="bgImg = ''; bgVideo = ''; bgMediaKind = 'image'">清除</button>
             </div>
           </div>
         </div>
