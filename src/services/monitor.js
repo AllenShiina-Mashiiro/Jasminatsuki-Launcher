@@ -87,5 +87,5 @@ export function sparkPath(values, w = 100, h = 30) {
   if (!values.length) return ''
   const step = w / Math.max(1, values.length - 1)
   const pts = values.map((v, i) => [i * step, h - (Math.min(100, Math.max(0, v)) / 100) * h])
-  return pts.map((p, i) => \`\${i ? 'L' : 'M'}\${p[0].toFixed(1)} \${p[1].toFixed(1)}\`).join(' ')
+  return pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
 }

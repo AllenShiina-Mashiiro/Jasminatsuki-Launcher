@@ -11,13 +11,13 @@ const gb = (mb) => (mb / 1024).toFixed(1)
 const rate = (kb) => kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB/s' : Math.round(kb) + ' KB/s'
 const bars = computed(() => [
   { k: 'cpu', icon: 'cpu', label: t('mon.cpu'), pct: monitor.cpu, text: monitor.cpu + '%' },
-  { k: 'mem', icon: 'ram', label: t('mon.mem'), pct: memPct.value, text: \`\${gb(monitor.memUsed)} / \${gb(monitor.memTotal)} G\` },
+  { k: 'mem', icon: 'ram', label: t('mon.mem'), pct: memPct.value, text: gb(monitor.memUsed) + ' / ' + gb(monitor.memTotal) + ' G' },
   {
     k: 'gpu',
     icon: 'gpu',
     label: t('mon.gpu'),
     pct: monitor.gpu?.util ?? 0,
-    text: monitor.gpu ? (monitor.gpu.temp > 0 ? \`\${monitor.gpu.util}% · \${monitor.gpu.temp}°C\` : \`\${monitor.gpu.util}%\`) : t('mon.na')
+    text: monitor.gpu ? (monitor.gpu.temp > 0 ? monitor.gpu.util + '% · ' + monitor.gpu.temp + '°C' : monitor.gpu.util + '%') : t('mon.na')
   }
 ])
 </script>
